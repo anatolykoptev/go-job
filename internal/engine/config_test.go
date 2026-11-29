@@ -70,3 +70,58 @@ func TestInit_WiresBrowserClientViaResolveBrowserClient(t *testing.T) {
 			"only the fallback to DirectClient() supplies a non-nil client)")
 	}
 }
+package engine
+
+import "testing"
+
+func TestDefaultOxBrowserFetchPath(t *testing.T) {
+    cfg := NewConfig()
+    if cfg.OxBrowserFetchPath != "/fetch" {
+        t.Fatalf("expected ox-browser fetch path to be \"/fetch\", got %q", cfg.OxBrowserFetchPath)
+    }
+}
+package engine
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestNoLegacyOxBrowserEndpoint ensures the repository no longer references the
+// deprecated "/fetch-smart" endpoint. This guards against regressions where
+// older code paths might be re‑introduced.
+func TestNoLegacyOxBrowserEndpoint(t *testing.T) {
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("unable to get working directory: %v", err)
+	}
+	err = filepath.Walk(root, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if info.IsDir() {
+			// Skip vendor, .git and testdata directories.
+			base := info.Name()
+			if base == "vendor" || base == ".git" || base == "testdata" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		if strings.Contains(string(data), "/fetch-smart") {
+			t.Fatalf("legacy ox-browser endpoint found in %s; replace with \"/fetch\"", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("error walking the source tree: %v", err)
+	}
+}

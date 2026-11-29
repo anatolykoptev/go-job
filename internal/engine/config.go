@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"time"
+	"strings"
 
 	"github.com/anatolykoptev/go-engine/extract"
 	"github.com/anatolykoptev/go-engine/fetch"
@@ -208,7 +209,11 @@ func Init(c Config) {
 	// real headless browser). Gated on OX_BROWSER_URL being set; empty = the
 	// fetcher's oxBrowserURL stays "" and the tier is a no-op (graceful degrade).
 	if c.OxBrowserURL != "" {
-		fetcherOpts = append(fetcherOpts, fetch.WithOxBrowser(c.OxBrowserURL))
+		// Ensure we always use the standard /fetch endpoint (not the legacy
+		// /fetch-smart). Trim any trailing slash from the base URL before
+		// appending the path to avoid duplicate slashes.
+		oxURL := strings.TrimSuffix(c.OxBrowserURL, "/") + "/fetch"
+		fetcherOpts = append(fetcherOpts, fetch.WithOxBrowser(oxURL))
 	}
 	// go-engine v1.13.0 tier router metrics — counts direct/proxy fetches,
 	// block signals, escalations, sticky cache size. Exposed via existing
