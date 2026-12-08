@@ -1323,6 +1323,19 @@ func warmAlertBoundedMetrics() {
 	for oc := range validJobSearchExtractionOutcomes {
 		reg.Add(MetricJobSearchExtraction+"{outcome="+oc+"}", 0)
 	}
+	// Pre-register hunt_scoring_degraded_total{reason} so the FIRST degraded
+	// transition after a restart is visible to increase()-based alerts (same
+	// first-event gap warmAlertBoundedMetrics fixes for the neighbouring
+	// bounded-label counters).
+	for reason := range validHuntScoringDegradedReasons {
+		reg.Add(MetricHuntScoringDegradedReason+"{reason="+reason+"}", 0)
+	}
+	// Pre-register every hunt_score_llm_total{result} series, not only
+	// skipped_budget: the whole counter has the same first-event-after-restart
+	// gap, and this is the same class as the neighbouring loops.
+	for result := range validHuntScoreLLMResults {
+		reg.Add(MetricHuntScoreLLM+"{result="+result+"}", 0)
+	}
 	// ESC-2: pre-register the three scoring-degradation gauges at 0 so
 	// equality-based alerts (gojob_hunt_scoring_degraded == 1) have a series
 	// to evaluate before the first real event. SetHuntScoringDegraded
