@@ -21,7 +21,7 @@ CI (`.github/workflows/preflight.yml`, `ubuntu-24.04-arm`, a pgvector Postgres 1
 applies the schema files and then runs:
 
 ```sh
-make preflight   # fitness greps, go vet ./internal/..., go test -p $GO_TEST_PARALLEL ./internal/...
+make preflight   # gofmt (vendor excluded), fitness greps, go vet ./internal/..., go test -p $GO_TEST_PARALLEL ./internal/...
 ```
 
 `GO_TEST_PARALLEL` is 1 in CI and by default; with `DATABASE_URL` set the DB round-trip tests run
