@@ -73,6 +73,46 @@ func TestWarmAlertBoundedMetrics_PreRegistersFullMatrix(t *testing.T) {
 	}
 }
 
+// TestWarmAlertBoundedMetrics_PreRegistersHuntScoringCounters asserts that
+// warmAlertBoundedMetrics seeds every bounded hunt-scoring counter series that
+// the degradation and skipped-budget alert triage queries consume. Presence,
+// not just value, is what's asserted: a missing key is exactly the first-event
+// invisibility gap (increase() cannot diff a series that did not exist before
+// its first real increment). The assertions iterate the same bounded maps the
+// warm-up loops and incrementers use so a future bounded value is covered
+// automatically, never hand-listed here.
+//
+// Mutation: removing the two new loops from warmAlertBoundedMetrics makes this fail by assertion.
+func TestWarmAlertBoundedMetrics_PreRegistersHuntScoringCounters(t *testing.T) {
+	orig := reg
+	t.Cleanup(func() { reg = orig })
+	reg = kitmetrics.NewRegistry()
+
+	warmAlertBoundedMetrics()
+
+	snap := reg.Snapshot()
+
+	for reason := range validHuntScoringDegradedReasons {
+		key := MetricHuntScoringDegradedReason + "{reason=" + reason + "}"
+		if v, ok := snap[key]; !ok || v != 0 {
+			t.Errorf("hunt_scoring_degraded_total series %q missing/non-zero after warm-up (present=%v value=%d)", key, ok, v)
+		}
+	}
+	for result := range validHuntScoreLLMResults {
+		key := MetricHuntScoreLLM + "{result=" + result + "}"
+		if v, ok := snap[key]; !ok || v != 0 {
+			t.Errorf("hunt_score_llm_total series %q missing/non-zero after warm-up (present=%v value=%d)", key, ok, v)
+		}
+	}
+
+	IncrHuntScoringDegradedReason("breaker_open")
+	snap = reg.Snapshot()
+	key := MetricHuntScoringDegradedReason + "{reason=breaker_open}"
+	if v := snap[key]; v != 1 {
+		t.Errorf("increment after warm-up landed on a twin/missing series %q (value=%d, want 1)", key, v)
+	}
+}
+
 // TestInit_WarmsPlatformResultsMatrix is an integration-level check that
 // Init() itself performs the warm-up (not just that the helper works in
 // isolation). It drives the real Init() path and inspects the resulting
