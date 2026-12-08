@@ -39,7 +39,7 @@ type JobListing struct {
 	Description    string   `json:"description"`
 	Posted         string   `json:"posted"`
 	QualityScore   int      `json:"quality_score,omitempty"` // 0-100 deterministic posting-quality score (no LLM)
-	Relevance      float64  `json:"relevance,omitempty"`      // gate cosine [0,1]; 0 when the gate did not run
+	Relevance      float64  `json:"relevance,omitempty"`     // gate cosine [0,1]; 0 when the gate did not run
 }
 
 // Per-source outcome vocabulary reported in JobSearchOutput.Sources[].Outcome.
@@ -273,7 +273,6 @@ type MasterResumeBuildInput struct {
 	// baseline, so entities the new document omits and manual edits survive.
 	// Same consent/atomicity contract as a rebuild.
 	Merge bool `json:"merge,omitempty" jsonschema:"Fold the resume into the existing profile (preserves entities the document omits and manual edits) instead of rebuilding from scratch"`
-
 }
 
 // ResumeGenerateInput is the input for resume_generate.
