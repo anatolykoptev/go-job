@@ -3,7 +3,7 @@ BINARY = bin/go_job
 # times ~30x); CI overrides via GO_TEST_PARALLEL=2 on GitHub-hosted runners.
 GO_TEST_PARALLEL ?= 1
 
-.PHONY: build clean lint preflight
+.PHONY: build clean lint preflight fmt-check
 
 build:
 	GOWORK=off go build -o $(BINARY) .
@@ -14,13 +14,23 @@ lint:
 clean:
 	rm -f $(BINARY)
 
+# fmt-check — vendor/ is tracked upstream code: never reformatted, never checked.
+fmt-check:
+	@echo "==> gofmt -l (vendor/ excluded — upstream code, never reformatted)"
+	@dirty=$$(gofmt -l . | grep -v '^vendor/' || true); \
+	  if [ -n "$$dirty" ]; then \
+	    echo "FAIL: gofmt -- the following files are not formatted (run: gofmt -w <file>):"; \
+	    echo "$$dirty"; \
+	    exit 1; \
+	  fi
+
 # preflight — the merge gate. GO_TEST_PARALLEL caps test parallelism (default
 # -p 1 for the 4-core ARM prod box; CI sets GO_TEST_PARALLEL=2 on GitHub-hosted
 # runners with 4 cores and no contention).
 # With DATABASE_URL set (e.g. CI ephemeral postgres), the previously
 # t.Skip'd DB round-trip tests run live. Without it they skip cleanly.
 # go vet and go test run on ./internal/... (all internal packages).
-preflight:
+preflight: fmt-check
 	@echo "==> fitness: no inline math.Round*100 clone in resume_edit.go (use parseDollarsToCents)"
 	@! grep -n 'math\.Round.*\*[[:space:]]*100' internal/adminui/resume_edit.go || (echo "FAIL: inline math.Round*100 cents parse found in resume_edit.go -- use parseDollarsToCents" && exit 1)
 	@echo "==> fitness: no inline Sprintf dollar-display+/hr in upwork.go (use centsToDollars)"
