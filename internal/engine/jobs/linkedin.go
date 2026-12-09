@@ -390,7 +390,9 @@ var linkedInTierBFetch linkedInTierFunc = linkedInTierBRender
 // can distinguish 429-throttle-everywhere from hard-block from network-down.
 // On total failure the returned error wraps errLinkedInCascadeExhausted and is
 // enriched with the LAST tier's classified kind + status for downstream
-// alerting (issue #291).
+// alerting (issue #291). When at least one tier was a genuine upstream refusal
+// (403/999/401, 429, or challenge), it also wraps ErrBlocked; transport and
+// 5xx-only exhaustion does not.
 func linkedInRequest(ctx context.Context, targetURL string) ([]byte, error) {
 	if !linkedinBreaker.Allow() {
 		return nil, fmt.Errorf("linkedin breaker open: %w", breaker.ErrOpen)
@@ -429,6 +431,7 @@ func linkedInRequest(ctx context.Context, targetURL string) ([]byte, error) {
 		return tierResult{tier: tier, status: status, kind: kind, err: err}, ok
 	}
 	var last tierResult
+	refused := false
 
 	// Tier A: FetchProxyBody (direct Chrome-TLS → proxy → ox-browser).
 	status, body, ferr := linkedInTierAFetch(ctx, targetURL, headers)
@@ -437,6 +440,7 @@ func linkedInRequest(ctx context.Context, targetURL string) ([]byte, error) {
 		return body, nil
 	} else {
 		last = r
+		refused = refused || isLinkedInRefusal(r.status, r.kind)
 		slog.Warn("linkedin cascade: escalating from tier",
 			slog.String("tier", r.tier),
 			slog.Int("status", r.status),
@@ -452,6 +456,7 @@ func linkedInRequest(ctx context.Context, targetURL string) ([]byte, error) {
 		return body, nil
 	} else {
 		last = r
+		refused = refused || isLinkedInRefusal(r.status, r.kind)
 		slog.Warn("linkedin cascade: escalating from tier",
 			slog.String("tier", r.tier),
 			slog.Int("status", r.status),
@@ -461,8 +466,12 @@ func linkedInRequest(ctx context.Context, targetURL string) ([]byte, error) {
 	}
 
 	linkedinBreaker.Record(false)
-	return nil, fmt.Errorf("linkedin cascade exhausted (last tier=%s status=%d kind=%s): %w",
+	exhaustedErr := fmt.Errorf("linkedin cascade exhausted (last tier=%s status=%d kind=%s): %w",
 		last.tier, last.status, last.kind, errLinkedInCascadeExhausted)
+	if refused {
+		return nil, blockedError{err: exhaustedErr}
+	}
+	return nil, exhaustedErr
 }
 
 // linkedInTierAProxy is the Tier-A fetch: engine.FetchProxyBody routes through

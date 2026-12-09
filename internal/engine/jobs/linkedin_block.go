@@ -134,3 +134,18 @@ func classifyLinkedInError(err error) linkedInBlockKind {
 
 // errLinkedInCascadeExhausted is returned when all cascade tiers return non-OK.
 var errLinkedInCascadeExhausted = errors.New("linkedin cascade exhausted: all tiers blocked")
+
+// isLinkedInRefusal reports whether a classified tier outcome is a genuine
+// upstream refusal (403/999/401 hard-block, 429, or a bot challenge). Other
+// non-OK outcomes — notably 5xx error pages and transport failures — exhaust
+// the cascade but are not upstream refusals.
+func isLinkedInRefusal(status int, kind linkedInBlockKind) bool {
+	switch kind {
+	case liRateLimited, liChallenge:
+		return true
+	case liHardBlock:
+		return status == 401 || status == 403 || status == 999
+	default:
+		return false
+	}
+}

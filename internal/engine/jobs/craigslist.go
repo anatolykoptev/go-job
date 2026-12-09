@@ -454,7 +454,7 @@ var craigslistOxBrowserFetch = func(ctx context.Context, feedURL string, headers
 // or parse failure on every tier (with no block signal) means the joined tier
 // errors are returned instead, so context.DeadlineExceeded and similar reach
 // engine.PlatformOutcome undowngraded.
-var errCraigslistBlocked = errors.New("craigslist: blocked (anti-bot refusal detected)")
+var errCraigslistBlocked error = blockedError{err: errors.New("craigslist: blocked (anti-bot refusal detected)")}
 
 // errCraigslistUnmapped is returned when resolveRegion cannot map the
 // free-text location to a Craigslist area slug. Distinct from a transport
