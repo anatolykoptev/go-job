@@ -255,6 +255,14 @@ const (
 	// board-fetch failed" visible on the flat metrics endpoint and in Prometheus.
 	MetricATSFetchErrors = "ats_fetch_errors_total"
 
+	// MetricHimalayasUnrecognisedSalaryPeriod is the labelled counter
+	// gojob_himalayas_unrecognised_salary_period_total{recognised}.
+	// Bumped once per himalayas job row whose salaryPeriod is not recognised;
+	// any salary values on that row fail closed to 0. The label is fixed to
+	// recognised="false": the period text is a free string from an external API
+	// and must never become a metric label.
+	MetricHimalayasUnrecognisedSalaryPeriod = "himalayas_unrecognised_salary_period_total"
+
 	// MetricStructuredPrecedence is the labelled counter
 	// gojob_structured_precedence_total{source,outcome}.
 	// Bumped by jobs.StructuredMatcher.Match for every LLM-emitted job record
@@ -818,6 +826,9 @@ func FormatMetrics() string {
 	for _, p := range []string{DiscoveryPlatformGreenhouse, DiscoveryPlatformLever, DiscoveryPlatformAshby} {
 		keys = append(keys, MetricHuntDiscoveryURLs+"{platform="+p+"}")
 	}
+	// Himalayas salary-period failures pre-touched so a rate()-floor alert sees 0
+	// before the first unrecognised period. The label is a fixed boolean string.
+	keys = append(keys, MetricHimalayasUnrecognisedSalaryPeriod+"{recognised=false}")
 	// ATS fetch-error counters pre-touched so rate()-floor alerts see 0 before the
 	// first board-fetch error — same pattern as discovery URL pre-touch above.
 	// 3 platforms × 4 reasons = 12 series (bounded, safe cardinality).
@@ -1336,6 +1347,9 @@ func warmAlertBoundedMetrics() {
 	for result := range validHuntScoreLLMResults {
 		reg.Add(MetricHuntScoreLLM+"{result="+result+"}", 0)
 	}
+	// Pre-register the fixed-label himalayas salary-period failure series so the
+	// first unrecognised period after a restart is visible to increase()-based alerts.
+	reg.Add(MetricHimalayasUnrecognisedSalaryPeriod+"{recognised=false}", 0)
 	// ESC-2: pre-register the three scoring-degradation gauges at 0 so
 	// equality-based alerts (gojob_hunt_scoring_degraded == 1) have a series
 	// to evaluate before the first real event. SetHuntScoringDegraded
@@ -1532,6 +1546,15 @@ func IncrATSFetchErrors(platform, reason string) {
 		return
 	}
 	reg.Incr(MetricATSFetchErrors + "{platform=" + platform + ",reason=" + reason + "}")
+}
+
+// IncrHimalayasUnrecognisedSalaryPeriod bumps
+// gojob_himalayas_unrecognised_salary_period_total{recognised=false} once per
+// affected job row. The label is fixed here rather than caller-supplied so the
+// free-text API period can never reach Prometheus cardinality; the period text
+// belongs only in the per-response warning log.
+func IncrHimalayasUnrecognisedSalaryPeriod() {
+	reg.Incr(MetricHimalayasUnrecognisedSalaryPeriod + "{recognised=false}")
 }
 
 // validStructuredPrecedenceSources bounds the source label for
