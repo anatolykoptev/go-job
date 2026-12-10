@@ -68,6 +68,9 @@ var linkedInBlockMarkers = []string{
 // page, records a breaker success on a failure, and returns the error-page
 // body to MCP tools as a false success (issue #291).
 func classifyLinkedInResponse(status int, body []byte) linkedInBlockKind {
+	if isLinkedInHardRefusalStatus(status) {
+		return liHardBlock
+	}
 	switch status {
 	case 200:
 		lb := strings.ToLower(string(body))
@@ -87,12 +90,8 @@ func classifyLinkedInResponse(status int, body []byte) linkedInBlockKind {
 			}
 		}
 		return liChallenge
-	case 401, 403:
-		return liHardBlock
 	case 429:
 		return liRateLimited
-	case 999:
-		return liHardBlock
 	default:
 		// Unhandled statuses classified by range so error pages don't masquerade
 		// as success. See issue #291.
@@ -135,6 +134,18 @@ func classifyLinkedInError(err error) linkedInBlockKind {
 // errLinkedInCascadeExhausted is returned when all cascade tiers return non-OK.
 var errLinkedInCascadeExhausted = errors.New("linkedin cascade exhausted: all tiers blocked")
 
+// isLinkedInHardRefusalStatus reports whether status is an explicit LinkedIn
+// refusal (401/403/999), as opposed to a 4xx/5xx error page that
+// classifyLinkedInResponse also maps to liHardBlock by range.
+func isLinkedInHardRefusalStatus(status int) bool {
+	switch status {
+	case 401, 403, 999:
+		return true
+	default:
+		return false
+	}
+}
+
 // isLinkedInRefusal reports whether a classified tier outcome is a genuine
 // upstream refusal (403/999/401 hard-block, 429, or a bot challenge). Other
 // non-OK outcomes — notably 5xx error pages and transport failures — exhaust
@@ -144,7 +155,7 @@ func isLinkedInRefusal(status int, kind linkedInBlockKind) bool {
 	case liRateLimited, liChallenge:
 		return true
 	case liHardBlock:
-		return status == 401 || status == 403 || status == 999
+		return isLinkedInHardRefusalStatus(status)
 	default:
 		return false
 	}
