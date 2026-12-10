@@ -18,11 +18,11 @@ import (
 //
 //nolint:gochecknoglobals // static hint data, keyed by group name
 var platformGroupHints = map[string]string{
-	"all":     "default: fan out over every non-opt-in source",
-	"ats":     "applicant-tracking-system boards",
-	"startup": "startup sources",
-	"remote":  "remote-first boards",
-	"un":      "UN-system sources, opt-in",
+	connectors.GroupAll: "default: fan out over every non-opt-in source",
+	"ats":               "applicant-tracking-system boards",
+	"startup":           "startup sources",
+	"remote":            "remote-first boards",
+	"un":                "UN-system sources, opt-in",
 }
 
 // platformDescription builds the description of the job_search `platform`
@@ -42,8 +42,8 @@ func platformDescription(reg *connectors.Registry) string {
 			}
 		}
 	}
-	if !seenGroups["all"] {
-		groups = append(groups, "all")
+	if !seenGroups[connectors.GroupAll] {
+		groups = append(groups, connectors.GroupAll)
 	}
 	groupParts := make([]string, 0, len(groups))
 	for _, g := range groups {

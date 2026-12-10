@@ -1,11 +1,15 @@
 package jobserver
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"unicode"
 
+	"github.com/anatolykoptev/go_job/internal/engine/jobs/applications"
 	"github.com/anatolykoptev/go_job/internal/engine/jobs/connectors"
+	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // schemaTokens splits a schema description into lowercase alphanumeric tokens
@@ -41,8 +45,8 @@ func TestPlatformDescriptionCoversRegistry(t *testing.T) {
 			}
 		}
 	}
-	if !tokens["all"] {
-		t.Errorf("sentinel group %q missing from platform description: %q", "all", desc)
+	if !tokens[connectors.GroupAll] {
+		t.Errorf("sentinel group %q missing from platform description: %q", connectors.GroupAll, desc)
 	}
 }
 
@@ -64,5 +68,55 @@ func TestJobSearchInputSchemaPlatformDescription(t *testing.T) {
 	}
 	if _, ok := schema.Properties["query"]; !ok {
 		t.Error("query property missing — inference result must be passed through unmodified")
+	}
+}
+
+// TestJobSearchListedPlatformValues goes through the real server wiring
+// (RegisterTools -> registerJobSearch -> ListTools) and asserts the advertised
+// job_search `platform` description names every registered source. It goes RED
+// when the InputSchema assignment in registerJobSearch is removed, which the
+// helper-level tests above cannot see.
+func TestJobSearchListedPlatformValues(t *testing.T) {
+	srv := mcp.NewServer(&mcp.Implementation{Name: "go_job-test", Version: "test"}, nil)
+	RegisterTools(srv, applications.New(nil, "", uuid.Nil))
+
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = srv.Run(ctx, serverTransport) }()
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, nil)
+	cs, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	defer cs.Close()
+
+	result, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+
+	var desc string
+	for _, tool := range result.Tools {
+		if tool.Name != "job_search" {
+			continue
+		}
+		m, ok := tool.InputSchema.(map[string]any)
+		if !ok {
+			t.Fatalf("job_search inputSchema is %T, want map", tool.InputSchema)
+		}
+		props, _ := m["properties"].(map[string]any)
+		platform, _ := props["platform"].(map[string]any)
+		desc, _ = platform["description"].(string)
+	}
+	if desc == "" {
+		t.Fatal("job_search platform description missing from ListTools")
+	}
+	tokens := schemaTokens(desc)
+	for _, src := range connectors.BuildDefaultRegistry().All() {
+		if !tokens[src.Name()] {
+			t.Errorf("registered source %q not advertised by job_search over MCP: %q", src.Name(), desc)
+		}
 	}
 }
