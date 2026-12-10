@@ -19,6 +19,7 @@ import (
 	"github.com/anatolykoptev/go_job/internal/engine/jobs"
 	"github.com/anatolykoptev/go_job/internal/engine/jobs/connectors"
 	"github.com/anatolykoptev/go_job/internal/hunt"
+	"github.com/anatolykoptev/go_job/internal/oversize"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -82,7 +83,7 @@ func registerJobSearch(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "job_search",
 		InputSchema: jobSearchInputSchema(jobRegistry),
-		Description: "Search for job listings on LinkedIn, Greenhouse, Lever, Ashby, YC workatastartup.com, HN Who is Hiring, Craigslist, RemoteOK, WeWorkRemotely, Remotive, Freelancer, Inspira (careers.un.org UN Secretariat), and UNDP (jobs.undp.org). Returns structured JSON with job details (title, company, location, salary, skills, URL) plus a `sources` array reporting the per-source outcome of the fan-out. Supports filters for experience level, job type, remote/onsite, time range, and platform. UN sources are opt-in: platform=inspira queries careers.un.org only, platform=undp queries jobs.undp.org only, platform=un fans out to both. The default platform=all DOES NOT query Inspira or UNDP — set platform explicitly when looking for UN-system openings. raw=true skips LLM processing and returns raw tweet objects — only meaningful when platform=twitter. The `sources` field (absent on cache hits and the twitter raw path) carries one SourceStatus per selected source with outcome ∈ {ok, empty, skipped, not_dispatched, blocked, failed} and a reason: ok = ran and returned >=1 result; empty = ran and returned 0; skipped = ran but declined (missing API key — set the source's API key env var); not_dispatched = never ran (search deadline arrived before a concurrency slot was acquired — raise the timeout or reduce the fan-out); blocked = refused by upstream (breaker open, HTTP 403/429, bot challenge); failed = errored (transport, parse, deadline). When zero results coincide with any skipped/not_dispatched/blocked/failed source, the summary names those sources instead of the generic 'No results found.' When the search deadline fires mid-fan-out and at least one raw result was collected, the output carries NO job listings (raw results are not processed into JobListing when the context is cancelled), a `summary` reporting how many raw results were collected but not processed into job listings and which sources did not complete grouped by cause, and the populated `sources` array; the raw results themselves are not surfaced as a separate field. A deadline that fires with zero raw results takes the zero-results summary shape described above instead.",
+		Description: "Search for job listings on LinkedIn, Greenhouse, Lever, Ashby, YC workatastartup.com, HN Who is Hiring, Craigslist, RemoteOK, WeWorkRemotely, Remotive, Freelancer, Inspira (careers.un.org UN Secretariat), and UNDP (jobs.undp.org). Returns structured JSON with job details (title, company, location, salary, skills, URL) plus a `sources` array reporting the per-source outcome of the fan-out. Supports filters for experience level, job type, remote/onsite, time range, and platform. UN sources are opt-in: platform=inspira queries careers.un.org only, platform=undp queries jobs.undp.org only, platform=un fans out to both. The default platform=all DOES NOT query Inspira or UNDP — set platform explicitly when looking for UN-system openings. raw=true skips LLM processing and returns raw tweet objects — only meaningful when platform=twitter. The `sources` field (absent on cache hits and the twitter raw path; when the response is large enough to spill to the oversize store, the inline response is the spill envelope, which carries `sources`, and the full payload is recoverable via oversize_get) carries one SourceStatus per selected source with outcome ∈ {ok, empty, skipped, not_dispatched, blocked, failed} and a reason: ok = ran and returned >=1 result; empty = ran and returned 0; skipped = ran but declined (missing API key — set the source's API key env var); not_dispatched = never ran (search deadline arrived before a concurrency slot was acquired — raise the timeout or reduce the fan-out); blocked = refused by upstream (breaker open, HTTP 403/429, bot challenge); failed = errored (transport, parse, deadline). When zero results coincide with any skipped/not_dispatched/blocked/failed source, the summary names those sources instead of the generic 'No results found.' When the search deadline fires mid-fan-out and at least one raw result was collected, the output carries NO job listings (raw results are not processed into JobListing when the context is cancelled), a `summary` reporting how many raw results were collected but not processed into job listings and which sources did not complete grouped by cause, and the populated `sources` array; the raw results themselves are not surfaced as a separate field. A deadline that fires with zero raw results takes the zero-results summary shape described above instead.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, runJobSearch)
 }
@@ -545,7 +546,7 @@ spawn:
 			persistJobListings(ctx, finalJobs)
 			// Do NOT cache a degraded result (mirrors the !Unparseable guard
 			// below — a 529 must not poison the cache for the next caller).
-			if cr, spilled := handleSpill(ctx, "job_search", out); spilled {
+			if cr, spilled := handleSpill(ctx, "job_search", out, oversize.WithSources(sources)); spilled {
 				var zero engine.JobSearchOutput
 				return cr, zero, nil
 			}
@@ -572,7 +573,7 @@ spawn:
 		if !jobOut.Unparseable {
 			engine.CacheStoreJSON(ctx, cacheKey, input.Query, *jobOut)
 		}
-		if cr, spilled := handleSpill(ctx, "job_search", *jobOut); spilled {
+		if cr, spilled := handleSpill(ctx, "job_search", *jobOut, oversize.WithSources(sources)); spilled {
 			var zero engine.JobSearchOutput
 			return cr, zero, nil
 		}
@@ -602,7 +603,7 @@ spawn:
 	if !jobOut.Unparseable {
 		engine.CacheStoreJSON(ctx, cacheKey, input.Query, out)
 	}
-	if cr, spilled := handleSpill(ctx, "job_search", out); spilled {
+	if cr, spilled := handleSpill(ctx, "job_search", out, oversize.WithSources(sources)); spilled {
 		var zero engine.JobSearchOutput
 		return cr, zero, nil
 	}
