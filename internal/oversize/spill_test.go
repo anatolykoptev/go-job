@@ -59,7 +59,7 @@ func TestMaybeSpill_LargePayload_Spills(t *testing.T) {
 	require.True(t, ok, "expected *Envelope, got %T", result)
 	assert.Equal(t, int64(99), env.OversizeID)
 	assert.Equal(t, "my_tool", env.ToolName)
-	assert.Equal(t, "oversize_get", env.RetrieveVia)
+	assert.Equal(t, "oversize", env.RetrieveVia)
 	assert.NotEmpty(t, env.SHA256)
 	assert.Greater(t, env.SizeBytes, 10)
 
@@ -168,7 +168,7 @@ func TestMaybeSpill_WithSources_EnvelopeCarriesSources(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), `"sources"`)
 
-	// The stored payload (recoverable via oversize_get) is unchanged: it is
+	// The stored payload (recoverable via the oversize tool) is unchanged: it is
 	// the full marshalled payload, not the envelope.
 	require.Len(t, store.saved, 1)
 	storedPayload, err := json.Marshal(payload)

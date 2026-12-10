@@ -96,7 +96,7 @@ func TestJobSearchHandler_Spill_EnvelopeCarriesSources(t *testing.T) {
 	// the envelope is the only inline carrier.
 	assert.Empty(t, out.Sources)
 
-	// The stored payload for oversize_get is the full JobSearchOutput JSON,
+	// The stored payload for the oversize tool (op=get) is the full JobSearchOutput JSON,
 	// unchanged by the envelope decoration.
 	require.Len(t, store.saved, 1)
 	var stored map[string]any

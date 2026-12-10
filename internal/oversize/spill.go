@@ -21,7 +21,7 @@ type Envelope struct {
 	SHA256      string          `json:"sha256"`
 	ItemCount   int             `json:"item_count,omitempty"`
 	Sample      json.RawMessage `json:"sample,omitempty"`
-	RetrieveVia string          `json:"retrieve_via"` // hint: "oversize_get(id)"
+	RetrieveVia string          `json:"retrieve_via"` // the MCP tool that returns the payload: oversize (op=get, id)
 	Hint        string          `json:"hint"`
 	// Sources carries the per-source outcome of a connector fan-out when the
 	// spilling tool opts in via WithSources (job_search). Absent for every
@@ -31,7 +31,7 @@ type Envelope struct {
 
 // SpillOption customises the envelope produced for a spilled payload.
 // Options affect only the inline Envelope, never the stored payload
-// recovered via oversize_get.
+// recovered via the oversize tool (op=get).
 type SpillOption func(*spillOptions)
 
 type spillOptions struct {
@@ -40,7 +40,7 @@ type spillOptions struct {
 
 // WithSources attaches a per-source outcome list (e.g. job_search's
 // []engine.SourceStatus) to the spill envelope so a caller can see which
-// sources ran without a second oversize_get round-trip.
+// sources ran without a second oversize get round-trip.
 func WithSources(sources any) SpillOption {
 	return func(o *spillOptions) {
 		raw, err := json.Marshal(sources)
@@ -162,7 +162,7 @@ func MaybeSpill(ctx context.Context, store Storer, toolName string, payload any,
 		ItemCount:   count,
 		Sample:      sample,
 		Sources:     o.sources,
-		RetrieveVia: "oversize_get",
-		Hint:        fmt.Sprintf("payload spilled to oversize store; call oversize_get with id=%d", id),
+		RetrieveVia: "oversize",
+		Hint:        fmt.Sprintf("payload spilled to oversize store; call the oversize tool with op=get and id=%d", id),
 	}, nil
 }
