@@ -46,12 +46,15 @@ jobs:
           cache: true
 
       - uses: anatolykoptev/oxred@v0.2.3
+        id: oxred
         with:
           fail-on: none
           json-path: ${{ env.REPORT }}
 
       - name: Upload the report for oxred stats --import
-        if: always() && hashFiles(env.REPORT) != ''
+        # The verdict output is set only after the action read its own fresh
+        # report, so a file committed at the report path is never uploaded.
+        if: always() && steps.oxred.outputs.verdict != ''
         uses: actions/upload-artifact@v7
         with:
           name: oxred-${{ github.event.pull_request.number }}
