@@ -381,6 +381,7 @@ type importResultView struct {
 	VectorsStored      int
 	Truncated          bool
 	TruncatedFromRunes int
+	TruncatedToRunes   int
 }
 
 const resumeImportResultTmplSrc = `<style>
@@ -400,7 +401,7 @@ const resumeImportResultTmplSrc = `<style>
 </div>
 
 <div class="kj-ok" role="status">Master resume built — profile #{{.PersonID}}.</div>
-{{if .Truncated}}<div class="kj-warn">The resume was truncated from {{.TruncatedFromRunes}} runes to the 12000-rune parse window — the tail may be missing.</div>{{end}}
+{{if .Truncated}}<div class="kj-warn">The resume was truncated from {{.TruncatedFromRunes}} runes to the {{.TruncatedToRunes}}-rune parse window — the tail may be missing.</div>{{end}}
 
 <div class="kj-section">
   <div class="kj-grid">
@@ -447,6 +448,7 @@ func renderResumeImportResult(w http.ResponseWriter, r *http.Request, p *resourc
 		VectorsStored:      res.VectorsStored,
 		Truncated:          res.Truncated,
 		TruncatedFromRunes: res.TruncatedFromRunes,
+		TruncatedToRunes:   res.TruncatedToRunes,
 	}}
 	if err := resumeImportResultTmpl.Execute(&sb, data); err != nil {
 		slog.Error("adminui: render resume import result", "err", err)

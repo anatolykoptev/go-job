@@ -159,7 +159,7 @@ func TestResumePlan_JSONRoundTripLossless(t *testing.T) {
 		Parsed:    parsed,
 		Baseline:  `{"person":{"name":"Jane"}}`,
 		PersonID:  7,
-		Truncated: true, TruncatedFromRunes: 999,
+		Truncated: true, TruncatedFromRunes: 999, TruncatedToRunes: 555,
 	}
 	raw, err := json.Marshal(plan)
 	if err != nil {
@@ -172,9 +172,13 @@ func TestResumePlan_JSONRoundTripLossless(t *testing.T) {
 	if !reflect.DeepEqual(plan.Parsed, back.Parsed) {
 		t.Fatalf("parsed resume did not survive JSON round-trip:\n%+v\nvs\n%+v", plan.Parsed, back.Parsed)
 	}
+	// Mutation: if TruncatedToRunes is dropped from the plan's serialized
+	// carry (the merge-preview flow hands the plan to apply through JSON),
+	// back.TruncatedToRunes loses 555 and this test fails.
 	if !reflect.DeepEqual(plan.Enrichment, back.Enrichment) ||
 		back.Baseline != plan.Baseline || back.PersonID != plan.PersonID ||
-		back.Truncated != plan.Truncated || back.TruncatedFromRunes != plan.TruncatedFromRunes {
+		back.Truncated != plan.Truncated || back.TruncatedFromRunes != plan.TruncatedFromRunes ||
+		back.TruncatedToRunes != plan.TruncatedToRunes {
 		t.Fatal("plan metadata did not survive JSON round-trip")
 	}
 }

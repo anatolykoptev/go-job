@@ -40,6 +40,12 @@ var masterResumeGuardHook func() error
 // commit). nil in production.
 var masterResumeGraphOpRecorder func(op string)
 
+// MasterResumeParseWindowRunes is the input ceiling applied before the LLM
+// parse: a resume longer than this is cut to the window and the tail never
+// reaches the parser. Changing it changes what a long resume loses, so it is
+// a product decision, not a refactoring detail.
+const MasterResumeParseWindowRunes = 12000
+
 // MasterResumeBuildResult is the structured output of master_resume_build.
 type MasterResumeBuildResult struct {
 	PersonID           int    `json:"person_id"`
@@ -58,6 +64,7 @@ type MasterResumeBuildResult struct {
 	VectorsStored      int    `json:"vectors_stored"`
 	Truncated          bool   `json:"truncated,omitempty"`
 	TruncatedFromRunes int    `json:"truncated_from_runes,omitempty"`
+	TruncatedToRunes   int    `json:"truncated_to_runes,omitempty"`
 	Summary            string `json:"summary"`
 }
 
@@ -357,6 +364,7 @@ type ResumePlan struct {
 	PersonID           int              `json:"person_id"`          // profile the plan was built against (0 = none)
 	Truncated          bool             `json:"truncated,omitempty"`
 	TruncatedFromRunes int              `json:"truncated_from_runes,omitempty"`
+	TruncatedToRunes   int              `json:"truncated_to_runes,omitempty"`
 }
 
 // PlanResumeBuild runs the read-only half of a master-resume build: prompt,
@@ -376,10 +384,9 @@ func PlanResumeBuild(ctx context.Context, accountID uuid.UUID, resumeText string
 	rdb := db.ForAccount(accountID)
 
 	// 1. Parse resume via LLM (call #1)
-	isTruncated, origLen := checkResumeTruncation(resumeText, 12000)
-	resumeTrunc := engine.TruncateRunes(resumeText, 12000, "")
+	resumeTrunc, isTruncated, origLen := truncateForParse(resumeText, MasterResumeParseWindowRunes)
 	if isTruncated {
-		slog.Warn("resume truncated before LLM parse", slog.Int("original_runes", origLen), slog.Int("limit", 12000))
+		slog.Warn("resume truncated before LLM parse", slog.Int("original_runes", origLen), slog.Int("limit", MasterResumeParseWindowRunes))
 	}
 	prompt := fmt.Sprintf(masterResumeParsePrompt, resumeTrunc)
 	var mergeBaseline string
@@ -446,7 +453,18 @@ func PlanResumeBuild(ctx context.Context, accountID uuid.UUID, resumeText string
 		PersonID:           planPersonID,
 		Truncated:          isTruncated,
 		TruncatedFromRunes: origLen,
+		TruncatedToRunes:   truncatedTo(isTruncated, MasterResumeParseWindowRunes),
 	}, nil
+}
+
+// truncatedTo returns the parse window as the structured truncation target
+// when the input was cut, 0 when it was not — the omitempty field stays
+// absent for untruncated builds.
+func truncatedTo(truncated bool, limit int) int {
+	if !truncated {
+		return 0
+	}
+	return limit
 }
 
 // ApplyResumePlan writes a plan produced by PlanResumeBuild through the same
@@ -470,6 +488,7 @@ func ApplyResumePlan(ctx context.Context, accountID uuid.UUID, plan *ResumePlan,
 	mergeBaseline := plan.Baseline
 	isTruncated := plan.Truncated
 	origLen := plan.TruncatedFromRunes
+	truncatedToRunes := plan.TruncatedToRunes
 	merge := mergeBaseline != ""
 
 	// 4. Explicit, non-replayable destructive consent (pre-tx early refuse).
@@ -608,6 +627,7 @@ func ApplyResumePlan(ctx context.Context, accountID uuid.UUID, plan *ResumePlan,
 	if isTruncated {
 		result.Truncated = true
 		result.TruncatedFromRunes = origLen
+		result.TruncatedToRunes = truncatedToRunes
 	}
 	var vectorTexts []vectorEntry
 
@@ -1019,7 +1039,7 @@ func ApplyResumePlan(ctx context.Context, accountID uuid.UUID, plan *ResumePlan,
 		result.GraphNodes, result.GraphEdges, result.VectorsStored,
 	)
 	if result.Truncated {
-		summary += fmt.Sprintf(" (WARNING: resume was truncated from %d runes to 12000 before parsing; tail may be missing)", result.TruncatedFromRunes)
+		summary += truncationWarning(result.TruncatedFromRunes, result.TruncatedToRunes)
 	}
 	result.Summary = summary
 
@@ -1224,4 +1244,19 @@ func StripMarkdownFences(raw string) string {
 func checkResumeTruncation(text string, limit int) (truncated bool, origLen int) {
 	n := utf8.RuneCountInString(text)
 	return n > limit, n
+}
+
+// truncateForParse cuts text to the parse window limit in runes and reports
+// whether the cut happened and the original rune count. Pure helper so tests
+// can drive a small window without a database or an LLM.
+func truncateForParse(text string, limit int) (cut string, truncated bool, origLen int) {
+	truncated, origLen = checkResumeTruncation(text, limit)
+	return engine.TruncateRunes(text, limit, ""), truncated, origLen
+}
+
+// truncationWarning renders the summary clause naming both ends of the cut.
+// Pure helper so a test can drive a non-default window and catch a summary
+// that falls back to a hard-coded number.
+func truncationWarning(from, to int) string {
+	return fmt.Sprintf(" (WARNING: resume was truncated from %d runes to %d before parsing; tail may be missing)", from, to)
 }
