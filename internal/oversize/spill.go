@@ -21,8 +21,34 @@ type Envelope struct {
 	SHA256      string          `json:"sha256"`
 	ItemCount   int             `json:"item_count,omitempty"`
 	Sample      json.RawMessage `json:"sample,omitempty"`
-	RetrieveVia string          `json:"retrieve_via"` // hint: "oversize_get(id)"
+	RetrieveVia string          `json:"retrieve_via"` // the MCP tool that returns the payload: oversize (op=get, id)
 	Hint        string          `json:"hint"`
+	// Sources carries the per-source outcome of a connector fan-out when the
+	// spilling tool opts in via WithSources (job_search). Absent for every
+	// tool that does not pass the option.
+	Sources json.RawMessage `json:"sources,omitempty"`
+}
+
+// SpillOption customises the envelope produced for a spilled payload.
+// Options affect only the inline Envelope, never the stored payload
+// recovered via the oversize tool (op=get).
+type SpillOption func(*spillOptions)
+
+type spillOptions struct {
+	sources json.RawMessage
+}
+
+// WithSources attaches a per-source outcome list (e.g. job_search's
+// []engine.SourceStatus) to the spill envelope so a caller can see which
+// sources ran without a second oversize get round-trip.
+func WithSources(sources any) SpillOption {
+	return func(o *spillOptions) {
+		raw, err := json.Marshal(sources)
+		if err != nil || string(raw) == "null" {
+			return
+		}
+		o.sources = raw
+	}
 }
 
 // Storer is the minimal interface MaybeSpill needs (for testability).
@@ -101,7 +127,11 @@ func firstN(payload any, n int) json.RawMessage {
 //
 // Errors from json.Marshal or store.Save are returned; caller is responsible
 // for fallback behaviour (likely returning original payload + log).
-func MaybeSpill(ctx context.Context, store Storer, toolName string, payload any) (any, error) {
+func MaybeSpill(ctx context.Context, store Storer, toolName string, payload any, opts ...SpillOption) (any, error) {
+	var o spillOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("oversize: marshal: %w", err)
@@ -131,7 +161,8 @@ func MaybeSpill(ctx context.Context, store Storer, toolName string, payload any)
 		SHA256:      e.SHA256,
 		ItemCount:   count,
 		Sample:      sample,
-		RetrieveVia: "oversize_get",
-		Hint:        fmt.Sprintf("payload spilled to oversize store; call oversize_get with id=%d", id),
+		Sources:     o.sources,
+		RetrieveVia: "oversize",
+		Hint:        fmt.Sprintf("payload spilled to oversize store; call the oversize tool with op=get and id=%d", id),
 	}, nil
 }
