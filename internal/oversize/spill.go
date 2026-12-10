@@ -44,7 +44,7 @@ type spillOptions struct {
 func WithSources(sources any) SpillOption {
 	return func(o *spillOptions) {
 		raw, err := json.Marshal(sources)
-		if err != nil {
+		if err != nil || string(raw) == "null" {
 			return
 		}
 		o.sources = raw
