@@ -399,3 +399,165 @@ groups:
         Triage:
           docker logs go-job --since 12h | grep -E "{{ $labels.source }}|opp worker: cycle complete"
           Check the source's API endpoint directly if possible.
+
+  # Documented-threshold rules from docs/runbooks/source-health.md and
+  # docs/runbooks/fit-scoring.md — the remaining metrics in those runbooks
+  # that had a stated (or derivable) alert condition but no rule.
+  - name: go-job-runbook-thresholds
+    interval: 5m
+    rules:
+      # error = generic connector failure (connectivity, HTTP error, upstream
+      # rate limit). Threshold from docs/runbooks/source-health.md (Step 3
+      # alert routing): increase(...{outcome=~"error|parse_fail|no_key"}[1h]) > 5.
+      # parse_fail and no_key have their own dedicated rules above
+      # (GojobSourceParseFail, GojobSourceNoKey), so this rule covers only
+      # outcome="error". Tuning: same 1h window, for: 10m to match the
+      # sibling source rules.
+      - alert: GojobSourceErrors
+        expr: increase(gojob_platform_results_total{outcome="error"}[1h]) > 5
+        for: 10m
+        labels:
+          severity: warning
+          service: go-job
+          receiver: dozor
+          failure_class: dependency_block
+        annotations:
+          runbook: docs/runbooks/source-health.md
+          summary: "go-job: source {{ $labels.platform }} erroring (connectivity / upstream failure)"
+          description: |
+            Connector {{ $labels.platform }} returned outcome="error" 5+ times
+            in the last hour, sustained for 10m. Generic failure: connectivity,
+            HTTP error, proxy pool exhaustion, upstream rate limit, or TLS
+            handshake failure. The source contributes zero results while
+            erroring.
+
+            Triage:
+              docker logs go-job --since 1h | grep '{{ $labels.platform }}'
+            Runbook: docs/runbooks/source-health.md (Step 2 — error).
+
+      # empty ratio = empty/(ok+empty) trending to 1.0 for a platform that
+      # previously returned results — signals a broken discovery dependency,
+      # not just a dry query (docs/runbooks/source-health.md, Step 2 — empty).
+      # The runbook states no numeric threshold, so this uses a conservative
+      # one: ratio > 0.9 over a 6h window AND at least 10 ok+empty outcomes in
+      # that window (a single dry niche query must not fire it), sustained 1h.
+      - alert: GojobSourceEmptyRatio
+        expr: |
+          (sum by (platform) (increase(gojob_platform_results_total{outcome="empty"}[6h]))
+            / sum by (platform) (increase(gojob_platform_results_total{outcome=~"ok|empty"}[6h])) > 0.9)
+          and
+          (sum by (platform) (increase(gojob_platform_results_total{outcome=~"ok|empty"}[6h])) > 10)
+        for: 1h
+        labels:
+          severity: warning
+          service: go-job
+          receiver: dozor
+          failure_class: silent_downgrade
+        annotations:
+          runbook: docs/runbooks/source-health.md
+          summary: "go-job: source {{ $labels.platform }} returning empty for >90% of queries"
+          description: |
+            Connector {{ $labels.platform }} returned outcome="empty" for more
+            than 90% of its ok+empty outcomes over the last 6h (minimum 10
+            outcomes), sustained for 1h. The runbook threshold is
+            empty/(ok+empty) trending to 1.0; 0.9 is a conservative choice
+            because the runbook states no exact number. Signals a broken
+            discovery dependency, not just a dry query.
+
+            Triage:
+              docker logs go-job --since 6h | grep '{{ $labels.platform }}'
+            Runbook: docs/runbooks/source-health.md (Step 2 — empty).
+
+      # Source duration P99 over 30s = slow-fan-out source (hn, inspira, undp),
+      # candidates for the OptIn capability flag. Exact threshold from
+      # docs/runbooks/source-health.md ("P99 latency over 30s").
+      # gojob_source_duration_seconds is a real histogram (bucket bounds
+      # 0.1–120s, SourceDurationBuckets), so histogram_quantile over the
+      # _bucket series is valid.
+      - alert: GojobSourceDurationP99High
+        expr: histogram_quantile(0.99, sum by (platform, le) (rate(gojob_source_duration_seconds_bucket[30m]))) > 30
+        for: 15m
+        labels:
+          severity: warning
+          service: go-job
+          receiver: dozor
+          failure_class: resource_exhaustion
+        annotations:
+          runbook: docs/runbooks/source-health.md
+          summary: "go-job: source {{ $labels.platform }} P99 fetch latency > 30s"
+          description: |
+            The P99 Fetch latency of connector {{ $labels.platform }} has been
+            over 30s for 15m+ (histogram_quantile over a 30m rate window).
+            Slow-fan-out sources (hn, inspira, undp) drag the whole fan-out;
+            they are candidates for the OptIn capability flag.
+
+            Triage:
+              curl -s http://localhost:9891/metrics | grep source_duration
+            Runbook: docs/runbooks/source-health.md (Source duration).
+
+      # posted_at missing = ATS stopped sending posted_at dates, which breaks
+      # the recency pre-filter (jobs land in the recency drop stage).
+      # docs/runbooks/fit-scoring.md describes a "sudden spike" in
+      # hunt_posted_at_total{present="false"} without a numeric threshold, so
+      # this uses a conservative ratio: more than half of a platform's ingested
+      # jobs lack posted_at over 1h, minimum 20 jobs (low-volume noise must not
+      # fire it), sustained 30m.
+      - alert: GojobHuntPostedAtMissing
+        expr: |
+          (sum by (platform) (increase(gojob_hunt_posted_at_total{present="false"}[1h]))
+            / sum by (platform) (increase(gojob_hunt_posted_at_total[1h])) > 0.5)
+          and
+          (sum by (platform) (increase(gojob_hunt_posted_at_total[1h])) > 20)
+        for: 30m
+        labels:
+          severity: warning
+          service: go-job
+          receiver: dozor
+          failure_class: silent_downgrade
+        annotations:
+          runbook: docs/runbooks/fit-scoring.md
+          summary: "go-job: {{ $labels.platform }} stopped sending posted_at dates"
+          description: |
+            More than 50% of jobs ingested from {{ $labels.platform }} in the
+            last hour lack a posted_at date (minimum 20 jobs), sustained for
+            30m. The runbook describes a "sudden spike" without an exact
+            number; 50% is a conservative choice. Without posted_at the
+            recency pre-filter drops every job from this platform as stale.
+
+            Triage:
+              Check hunt_score_filtered_total{stage="recency"} for a matching spike.
+            Runbook: docs/runbooks/fit-scoring.md (hunt_score_filtered_total).
+
+      # LLM scorer failures = parse_fail or llm_error spiking. With
+      # HUNT_SCORE_FAIL_OPEN=true (default) jobs still notify but degrade to
+      # unscored cards. docs/runbooks/fit-scoring.md describes a "spike"
+      # without a numeric threshold, so this uses a conservative ratio: more
+      # than 25% of LLM scoring calls failing over 1h, minimum 20 calls,
+      # sustained 15m.
+      - alert: GojobHuntScoreLLMFailures
+        expr: |
+          (sum(increase(gojob_hunt_score_llm_total{result=~"parse_fail|llm_error"}[1h]))
+            / sum(increase(gojob_hunt_score_llm_total[1h])) > 0.25)
+          and
+          (sum(increase(gojob_hunt_score_llm_total[1h])) > 20)
+        for: 15m
+        labels:
+          severity: warning
+          service: go-job
+          receiver: dozor
+          failure_class: dependency_block
+        annotations:
+          runbook: docs/runbooks/fit-scoring.md
+          summary: "go-job: LLM scorer parse_fail/llm_error above 25% of calls"
+          description: |
+            More than 25% of LLM scoring calls ended in parse_fail or llm_error
+            over the last hour (minimum 20 calls), sustained for 15m. The
+            runbook describes a "spike" without an exact number; 25% is a
+            conservative choice. parse_fail = LLM proxy returning non-JSON or
+            the model changed; llm_error = LLM proxy down, overloaded, or
+            misconfigured. Fail-open jobs degrade to unscored notification
+            cards.
+
+            Triage:
+              docker logs go-job --since 1h | grep -E 'llm_error|parse_fail'
+            Runbook: docs/runbooks/fit-scoring.md (hunt_score_llm_total).

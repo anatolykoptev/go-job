@@ -101,7 +101,7 @@ The source is healthy but returned zero results. This is normal for niche querie
 
 Alert condition: `empty/(ok+empty)` trending to 1.0 for a platform that
 previously returned results. Signals a broken discovery dependency, not just a
-dry query.
+dry query. Alert rule: `GojobSourceEmptyRatio` in `alerts-go-job.yml`.
 
 ---
 
@@ -125,6 +125,9 @@ Alert condition (once Prometheus scrape is configured):
 increase(gojob_platform_results_total{outcome=~"error|parse_fail|no_key"}[1h]) > 5
 ```
 
+The error leg of that condition is the `GojobSourceErrors` alert rule in
+`alerts-go-job.yml` (`parse_fail` and `no_key` have their own dedicated rules).
+
 Severity: `warning` — routes via dozor webhook, 5-minute hold, 12-hour grouping.
 
 ---
@@ -138,7 +141,8 @@ curl -s http://localhost:9891/metrics | grep source_duration
 ```
 
 P99 latency over 30s indicates a slow-fan-out source (hn, inspira, undp) — these
-are candidates for the `OptIn` capability flag (P4).
+are candidates for the `OptIn` capability flag (P4). Alert rule:
+`GojobSourceDurationP99High` in `alerts-go-job.yml`.
 
 ---
 
