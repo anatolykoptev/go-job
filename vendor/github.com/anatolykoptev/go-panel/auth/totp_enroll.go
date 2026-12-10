@@ -246,6 +246,10 @@ func confirmWithFreshRecoveryCodes(ctx context.Context, store TOTPStore, acct *A
 // here -- email is always the CURRENT authenticated session's own (never
 // attacker-supplied), so there is nothing to enumerate.
 func VerifyAccountPassword(ctx context.Context, store AccountStore, email, password string) bool {
+	if v, ok := store.(CredentialVerifier); ok {
+		acct, err := v.VerifyCredentials(ctx, email, password)
+		return err == nil && acct != nil
+	}
 	acct, err := store.GetByEmail(ctx, email)
 	if err != nil {
 		return false

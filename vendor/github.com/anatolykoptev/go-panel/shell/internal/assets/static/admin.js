@@ -470,14 +470,28 @@
     return document.documentElement.classList.contains('dark')?'dark':'light';
   }
 
+  // The label names the ACTION (switch to the other theme). The server renders
+  // both wordings on the button (data-label-to-light / data-label-to-dark) in
+  // the panel's language, so this script carries no user-visible text of its
+  // own; the English fallbacks only cover markup from before those attributes.
+  function themeToggleLabel(btn,dark){
+    return dark
+      ?(btn.getAttribute('data-label-to-light')||'Switch to light theme')
+      :(btn.getAttribute('data-label-to-dark')||'Switch to dark theme');
+  }
+
   function setTheme(theme){
     var dark=theme!=='light';
     document.documentElement.classList.toggle('dark',dark);
     document.documentElement.classList.toggle('light',!dark);
     document.cookie=THEME_COOKIE+'='+(dark?'dark':'light')+';path=/;max-age=604800;samesite=Lax';
+    // Keep the theme setting's light/dark radios (settings page) in step with
+    // the sidebar toggle, whichever one was used.
+    var modes=document.querySelectorAll('input[name="theme-mode"]');
+    for(var i=0;i<modes.length;i++) modes[i].checked=modes[i].value===(dark?'dark':'light');
     var btn=document.getElementById('theme-toggle');
     if(btn){
-      btn.setAttribute('aria-label',dark?'Switch to light theme':'Switch to dark theme');
+      btn.setAttribute('aria-label',themeToggleLabel(btn,dark));
       btn.setAttribute('aria-pressed',dark?'false':'true');
     }
   }
@@ -489,6 +503,44 @@
     setTheme(currentTheme()==='dark'?'light':'dark');
   });
 
+  // Theme rows (components.ThemeSkinControlView / ThemeModeControlView, from
+  // shell.ThemeRows on the settings Appearance page). A mode change applies at once through the same setTheme.
+  // A skin change is stored in cookie sb-k (one year) and the page reloads: a
+  // skin's CSS is only in the page when the server rendered that skin. The
+  // server compares the value with the panel's allowed list, so the cookie is
+  // only a request.
+  document.addEventListener('change',function(e){
+    var t=e.target;
+    if(!t||t.type!=='radio'||!t.checked) return;
+    if(t.name==='theme-mode'){
+      setTheme(t.value);
+    }else if(t.name==='theme-skin'){
+      document.cookie='sb-k='+encodeURIComponent(t.value)+';path=/;max-age=31536000;samesite=Lax';
+      // A reload drops keyboard focus (arrow keys change the radio): remember
+      // which option had it and restore it on the next page.
+      try{sessionStorage.setItem('gp-focus-skin',t.value);}catch(err){/* storage blocked: focus is lost, nothing else */}
+      window.location.reload();
+    }
+  });
+
+  (function restoreSkinFocus(){
+    var v=null;
+    try{v=sessionStorage.getItem('gp-focus-skin');sessionStorage.removeItem('gp-focus-skin');}catch(err){return;}
+    if(!v) return;
+    var radios=document.querySelectorAll('input[name="theme-skin"]');
+    for(var i=0;i<radios.length;i++){
+      if(radios[i].value===v){radios[i].focus();break;}
+    }
+  })();
+
+  // Phone sub-navigation is a scrolling row: bring the current page into view.
+  (function revealActiveSettingsTab(){
+    var cur=document.querySelector('.gp-set-nav-item[aria-current="page"]');
+    var nav=cur&&cur.closest('.gp-set-nav');
+    if(!nav||nav.scrollWidth<=nav.clientWidth) return;
+    nav.scrollLeft=cur.offsetLeft-(nav.clientWidth-cur.offsetWidth)/2;
+  })();
+
   // Re-sync aria-label and aria-pressed after htmx swap (button may be
   // re-rendered by SSR with values derived from the cookie, which should match
   // — this reconciles any cross-tab cookie drift, mirroring groupsApply/
@@ -498,7 +550,7 @@
     var btn=document.getElementById('theme-toggle');
     if(!btn) return;
     var dark=currentTheme()==='dark';
-    btn.setAttribute('aria-label',dark?'Switch to light theme':'Switch to dark theme');
+    btn.setAttribute('aria-label',themeToggleLabel(btn,dark));
     btn.setAttribute('aria-pressed',dark?'false':'true');
   });
 })();
@@ -599,6 +651,22 @@
   // arming; afterSwap fires for the swapped-in content.
   document.addEventListener('htmx:afterSwap',function(e){
     armUndoTimers(e.target && e.target.parentNode ? e.target.parentNode : document);
+  });
+  // Stepper — on narrow screens the steps scroll horizontally inside .stepper;
+  // bring the current step to the middle of its own box. Scrolls the container,
+  // not the page (scrollIntoView would also move the document).
+  function centerSteppers(root){
+    var cur=root.querySelectorAll('.stepper [aria-current="step"]');
+    for(var i=0;i<cur.length;i++){
+      var box=cur[i].closest('.stepper');
+      if(!box||box.scrollWidth<=box.clientWidth) continue;
+      var b=box.getBoundingClientRect(), c=cur[i].getBoundingClientRect();
+      box.scrollLeft+=(c.left+c.width/2)-(b.left+b.width/2);
+    }
+  }
+  centerSteppers(document);
+  document.addEventListener('htmx:afterSwap',function(e){
+    centerSteppers(e.target&&e.target.parentNode?e.target.parentNode:document);
   });
   // Esc — close drawer and return focus to hamburger.
   document.addEventListener('keydown',function(e){

@@ -21,8 +21,8 @@ github.com/PuerkitoBio/goquery
 # github.com/RadhiFadlillah/whatlanggo v0.0.0-20240916001553-aac1f0f737fc
 ## explicit; go 1.12
 github.com/RadhiFadlillah/whatlanggo
-# github.com/a-h/templ v0.3.1020
-## explicit; go 1.25.0
+# github.com/a-h/templ v0.3.1070
+## explicit; go 1.26.0
 github.com/a-h/templ
 github.com/a-h/templ/runtime
 github.com/a-h/templ/safehtml
@@ -73,11 +73,12 @@ github.com/anatolykoptev/go-linkedin
 ## explicit; go 1.26
 github.com/anatolykoptev/go-mcpserver
 github.com/anatolykoptev/go-mcpserver/mcpclient
-# github.com/anatolykoptev/go-panel v0.23.13-0.20260928083354-a6ff5313871b
-## explicit; go 1.26
+# github.com/anatolykoptev/go-panel v0.24.0
+## explicit; go 1.27
 github.com/anatolykoptev/go-panel/auth
 github.com/anatolykoptev/go-panel/components
 github.com/anatolykoptev/go-panel/csrf
+github.com/anatolykoptev/go-panel/i18n
 github.com/anatolykoptev/go-panel/locale
 github.com/anatolykoptev/go-panel/mcp
 github.com/anatolykoptev/go-panel/render
@@ -103,7 +104,7 @@ github.com/anatolykoptev/go-twitter/internal/xwebnative
 github.com/anatolykoptev/go-twitter/social
 github.com/anatolykoptev/go-twitter/xpff
 github.com/anatolykoptev/go-twitter/xtid
-# github.com/andybalholm/brotli v1.2.0
+# github.com/andybalholm/brotli v1.2.6
 ## explicit; go 1.22
 github.com/andybalholm/brotli
 github.com/andybalholm/brotli/matchfinder
@@ -174,7 +175,7 @@ github.com/bogdanfinn/utls/internal/tls13
 # github.com/bogdanfinn/websocket v1.5.5-barnius
 ## explicit; go 1.24.1
 github.com/bogdanfinn/websocket
-# github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc
+# github.com/boombuler/barcode v1.1.0
 ## explicit
 github.com/boombuler/barcode
 github.com/boombuler/barcode/qr
@@ -317,11 +318,11 @@ github.com/markusmobius/go-trafilatura/internal/etree
 github.com/markusmobius/go-trafilatura/internal/lru
 github.com/markusmobius/go-trafilatura/internal/re2go
 github.com/markusmobius/go-trafilatura/internal/selector
-# github.com/mattn/go-colorable v0.1.14
+# github.com/mattn/go-colorable v0.1.15
 ## explicit; go 1.18
 github.com/mattn/go-colorable
-# github.com/mattn/go-isatty v0.0.20
-## explicit; go 1.15
+# github.com/mattn/go-isatty v0.0.24
+## explicit; go 1.20
 github.com/mattn/go-isatty
 # github.com/modelcontextprotocol/go-sdk v1.8.0
 ## explicit; go 1.25.0

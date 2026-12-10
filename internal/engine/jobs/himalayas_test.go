@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/anatolykoptev/go_job/internal/engine"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -41,6 +43,21 @@ const sampleHimalayasResponse = `{
   ],
   "totalCount": 2
 }`
+
+func himalayasUnrecognisedPeriodDelta(before, after map[string]int64) int64 {
+	key := engine.MetricHimalayasUnrecognisedSalaryPeriod + "{recognised=false}"
+	return after[key] - before[key]
+}
+
+func captureHimalayasLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	buf := &bytes.Buffer{}
+	handler := slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug})
+	oldLogger := slog.Default()
+	slog.SetDefault(slog.New(handler))
+	t.Cleanup(func() { slog.SetDefault(oldLogger) })
+	return buf
+}
 
 func TestParseHimalayasResponse(t *testing.T) {
 	t.Parallel()
@@ -201,39 +218,71 @@ func TestAnnualizeHimalayasSalary_YearlyAliasesAnnual(t *testing.T) {
 	}
 }
 
-// TestAnnualizeHimalayasSalary_UnknownPeriodLogsWarn (F10) asserts that an
-// unrecognised salaryPeriod emits a slog.Warn naming the period. Without this
-// signal, an unrecognised period at scale silently NULLs every affected row's
-// budget and nothing anywhere reveals it — the exact failure mode this PR
-// exists to fix.
-//
-// Revert-red: remove the slog.Warn from the default branch → buf is empty →
-// test fails with "expected WARN mentioning period".
-func TestAnnualizeHimalayasSalary_UnknownPeriodLogsWarn(t *testing.T) {
-	// Deliberately NOT t.Parallel(): this test swaps the process-global slog
-	// default to capture output into a local bytes.Buffer. Running it in the
-	// parallel phase lets a sibling test's slog.Warn write into that buffer
-	// while buf.String() reads it — bytes.Buffer is not concurrency-safe, and
-	// -race flagged exactly that (himalayas.go:175 -> bytes/buffer.go:169).
-	// Non-parallel tests complete before the parallel phase begins, so the
-	// global sink is never swapped while a sibling is running.
+// TestParseHimalayasResponse_UnrecognisedPeriodCounterMixedRows asserts the
+// silent-failure surface: one weekly row is counted exactly once (not once per
+// min/max conversion), while a sibling hourly row keeps its exact annualised
+// salary. The counter delta pattern mirrors the repo's existing counter tests
+// so global counter state cannot make the assertion order-dependent.
+func TestParseHimalayasResponse_UnrecognisedPeriodCounterMixedRows(t *testing.T) {
+	before := engine.GetMetrics()
 
-	var buf bytes.Buffer
-	handler := slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})
-	oldLogger := slog.Default()
-	slog.SetDefault(slog.New(handler))
-	t.Cleanup(func() { slog.SetDefault(oldLogger) })
+	resp := `{"jobs": [
+		{"title":"Weekly","companyName":"Co","applicationLink":"https://example.com/weekly","categories":[],"seniority":[],"minSalary":1000,"maxSalary":1500,"salaryPeriod":"weekly","pubDate":"2026-03-05","excerpt":""},
+		{"title":"Hourly","companyName":"Co","applicationLink":"https://example.com/hourly","categories":[],"seniority":[],"minSalary":26.5,"maxSalary":26.5,"salaryPeriod":"hourly","pubDate":"2026-03-05","excerpt":""}
+	], "totalCount": 2}`
+	jobs, err := parseHimalayasResponse([]byte(resp))
+	require.NoError(t, err)
+	require.Len(t, jobs, 2)
 
-	v := 8000.0
-	got := annualizeHimalayasSalary(&v, "fortnightly")
-	assert.Equal(t, 0, got, "unknown period must still fail closed to 0")
+	after := engine.GetMetrics()
+	assert.Equal(t, int64(1), himalayasUnrecognisedPeriodDelta(before, after),
+		"one unrecognised row must bump the counter once, not once per min/max call")
+	assert.Equal(t, 0, jobs[0].SalaryMin)
+	assert.Equal(t, 0, jobs[0].SalaryMax)
+	assert.Equal(t, 55120, jobs[1].SalaryMin, "the recognised hourly row must be unchanged")
+	assert.Equal(t, 55120, jobs[1].SalaryMax)
+}
 
-	// One anchored match over a SINGLE line, not two independent Contains:
-	// the buffer is a process-global slog sink, so a foreign test's WARN could
-	// satisfy a bare Contains("level=WARN") while this call satisfies
-	// Contains("fortnightly") — and the test would still pass with this log
-	// downgraded to INFO.
+// TestParseHimalayasResponse_RecognisedPeriodsDoNotCount covers every accepted
+// period, including the backwards-compatible empty string and mixed casing.
+func TestParseHimalayasResponse_RecognisedPeriodsDoNotCount(t *testing.T) {
+	before := engine.GetMetrics()
+
+	resp := `{"jobs": [
+		{"title":"Annual","companyName":"Co","applicationLink":"https://example.com/annual","categories":[],"seniority":[],"minSalary":100,"maxSalary":100,"salaryPeriod":"annual","pubDate":"","excerpt":""},
+		{"title":"Hourly","companyName":"Co","applicationLink":"https://example.com/hourly","categories":[],"seniority":[],"minSalary":100,"maxSalary":100,"salaryPeriod":"Hourly","pubDate":"","excerpt":""},
+		{"title":"Yearly","companyName":"Co","applicationLink":"https://example.com/yearly","categories":[],"seniority":[],"minSalary":100,"maxSalary":100,"salaryPeriod":"yearly","pubDate":"","excerpt":""},
+		{"title":"Empty","companyName":"Co","applicationLink":"https://example.com/empty","categories":[],"seniority":[],"minSalary":100,"maxSalary":100,"salaryPeriod":"","pubDate":"","excerpt":""}
+	], "totalCount": 4}`
+	_, err := parseHimalayasResponse([]byte(resp))
+	require.NoError(t, err)
+
+	after := engine.GetMetrics()
+	assert.Zero(t, himalayasUnrecognisedPeriodDelta(before, after),
+		"recognised periods must not increment the unrecognised-period counter")
+}
+
+// TestParseHimalayasResponse_UnrecognisedPeriodWarnsOncePerResponse asserts
+// the log cardinality contract: two bad rows produce two counter increments but
+// one response-level WARN carrying the row count and sorted distinct periods.
+// Deliberately not parallel: it swaps the process-global slog default.
+func TestParseHimalayasResponse_UnrecognisedPeriodWarnsOncePerResponse(t *testing.T) {
+	buf := captureHimalayasLog(t)
+	before := engine.GetMetrics()
+
+	resp := `{"jobs": [
+		{"title":"Weekly","companyName":"Co","applicationLink":"https://example.com/weekly","categories":[],"seniority":[],"minSalary":1000,"maxSalary":1500,"salaryPeriod":"weekly","pubDate":"","excerpt":""},
+		{"title":"Monthly","companyName":"Co","applicationLink":"https://example.com/monthly","categories":[],"seniority":[],"minSalary":8000,"maxSalary":9000,"salaryPeriod":"monthly","pubDate":"","excerpt":""}
+	], "totalCount": 2}`
+	_, err := parseHimalayasResponse([]byte(resp))
+	require.NoError(t, err)
+
+	after := engine.GetMetrics()
+	assert.Equal(t, int64(2), himalayasUnrecognisedPeriodDelta(before, after))
+
 	out := buf.String()
-	assert.Regexp(t, `level=WARN[^\n]*fortnightly`, out,
-		"expected a single WARN line naming the unrecognised period, got: %s", out)
+	assert.Equal(t, 1, strings.Count(out, "himalayas: rows with unrecognised salaryPeriod"),
+		"two bad rows must produce one per-response warning, got: %s", out)
+	assert.Regexp(t, `level=WARN[^\n]*rows=2[^\n]*monthly[^\n]*weekly`, out,
+		"one WARN line must carry rows=2 and both sorted periods, got: %s", out)
 }
