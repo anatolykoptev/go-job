@@ -1050,7 +1050,7 @@ loop:
 //   - nil err + results  -> ok
 //   - nil err + 0 results -> empty (genuine zero — the connector ran and succeeded)
 //   - errors.Is(ErrNoAPIKey) -> skipped (ran but declined: missing API key)
-//   - errors.Is(breaker.ErrOpen) -> blocked (upstream refused: breaker open)
+//   - errors.Is(breaker.ErrOpen) or errors.Is(jobs.ErrBlocked) -> blocked (upstream refused)
 //   - context deadline/cancellation -> failed (deadline)
 //   - any other error -> failed (transport / parse / unknown)
 //
@@ -1070,7 +1070,7 @@ func classifySourceResult(r sourceResult) engine.SourceStatus {
 	case errors.Is(r.err, jobs.ErrNoAPIKey):
 		st.Outcome = engine.SourceOutcomeSkipped
 		st.Reason = r.err.Error()
-	case errors.Is(r.err, breaker.ErrOpen):
+	case errors.Is(r.err, breaker.ErrOpen), errors.Is(r.err, jobs.ErrBlocked):
 		st.Outcome = engine.SourceOutcomeBlocked
 		st.Reason = r.err.Error()
 	case errors.Is(r.err, context.DeadlineExceeded), errors.Is(r.err, context.Canceled):
