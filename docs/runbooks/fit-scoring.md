@@ -106,7 +106,7 @@ Pre-LLM drop rate by stage. Labels: `recency` and `jaccard`.
 
 | Label | Meaning | Playbook |
 |---|---|---|
-| `recency` | Job was stale (`posted_at` nil or older than `HUNT_NOTIFY_MAX_AGE`) | Normal churn. A sudden spike = ATS stopped sending `posted_at` dates. Cross-check `hunt_posted_at_total{present="false"}`. |
+| `recency` | Job was stale (`posted_at` nil or older than `HUNT_NOTIFY_MAX_AGE`) | Normal churn. A sudden spike = ATS stopped sending `posted_at` dates. Cross-check `hunt_posted_at_total{present="false"}`; alert rule: `GojobHuntPostedAtMissing` in `alerts-go-job.yml`. |
 | `jaccard` | Job was below `HUNT_SCORE_MIN_JACCARD` keyword-overlap threshold | Normal filtering. If `jaccard` ≫ `recency`, the Jaccard threshold may be too aggressive. Lower `HUNT_SCORE_MIN_JACCARD`. |
 
 A rising `jaccard` counter with flat LLM calls means the scorer is working
@@ -118,6 +118,8 @@ with rising LLM costs means the threshold is too low.
 ### `gojob_hunt_score_llm_total{result}` (counter)
 
 LLM scorer outcome breakdown. Labels: `ok`, `enum_clamp`, `parse_fail`, `llm_error`.
+Alert rule for `parse_fail`/`llm_error` spikes: `GojobHuntScoreLLMFailures` in
+`alerts-go-job.yml`.
 
 | Label | Meaning | Playbook |
 |---|---|---|

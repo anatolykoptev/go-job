@@ -143,3 +143,34 @@ func TestObserveHuntFitScore_DoesNotPanic(t *testing.T) {
 	ObserveHuntFitScore(0)
 	ObserveHuntFitScore(100)
 }
+
+// TestWarmAlertBoundedMetrics_PostedAtSeries asserts the hunt_posted_at_total
+// series exist at 0 for every discovery platform and both present values after
+// warm-up, so increase()-based alerts (GojobHuntPostedAtMissing) see the 0->N
+// step of the first post-restart batch.
+//
+// Mutation: delete the posted_at pre-registration loop in
+// warmAlertBoundedMetrics (metrics.go) → RED.
+func TestWarmAlertBoundedMetrics_PostedAtSeries(t *testing.T) {
+	orig := reg
+	t.Cleanup(func() { reg = orig })
+	reg = kitmetrics.NewRegistry()
+
+	warmAlertBoundedMetrics()
+
+	snap := reg.Snapshot()
+	for p := range validDiscoveryPlatforms {
+		for _, present := range []string{"true", "false"} {
+			key := MetricHuntPostedAt + "{platform=" + p + ",present=" + present + "}"
+			v, ok := snap[key]
+			if !ok {
+				t.Errorf("%s not pre-registered by warmAlertBoundedMetrics", key)
+			} else if v != 0 {
+				t.Errorf("%s = %d after warm-up, want 0", key, v)
+			}
+		}
+	}
+	if len(validDiscoveryPlatforms) == 0 {
+		t.Fatal("validDiscoveryPlatforms is empty: the check above is vacuous")
+	}
+}

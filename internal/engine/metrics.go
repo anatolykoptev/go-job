@@ -1351,6 +1351,15 @@ func warmAlertBoundedMetrics() {
 	for result := range validHuntScoreLLMResults {
 		reg.Add(MetricHuntScoreLLM+"{result="+result+"}", 0)
 	}
+	// Pre-register hunt_posted_at_total{platform,present} for every discovery
+	// platform: without a present="false" series at 0, the first batch of
+	// jobs without posted_at after a restart arrives as the series' first
+	// sample, and increase() (GojobHuntPostedAtMissing) never sees the 0->N step.
+	for p := range validDiscoveryPlatforms {
+		for _, present := range []string{"true", "false"} {
+			reg.Add(MetricHuntPostedAt+"{platform="+p+",present="+present+"}", 0)
+		}
+	}
 	// Pre-register the fixed-label himalayas salary-period failure series so the
 	// first unrecognised period after a restart is visible to increase()-based alerts.
 	reg.Add(himalayasUnrecognisedSalaryPeriodSeries, 0)
