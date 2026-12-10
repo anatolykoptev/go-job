@@ -101,13 +101,21 @@ func fetchAllSecurityPrograms(ctx context.Context) ([]engine.SecurityProgram, er
 			continue
 		}
 
-		programs, err := src.parser(data)
-		if err != nil {
+		programs, perr, panicked := callSourceGuarded(src.platform, func() ([]engine.SecurityProgram, error) {
+			return src.parser(data)
+		})
+		if panicked {
+			engine.IncrHuntSourceOutcome("security", src.platform, engine.SourceOutcomePanic)
+			lastErr = perr
+			failedCount++
+			continue
+		}
+		if perr != nil {
 			engine.IncrHuntSourceOutcome("security", src.platform, "parse_error")
 			slog.Warn("security: parse failed",
 				slog.String("platform", src.platform),
-				slog.Any("error", err))
-			lastErr = err
+				slog.Any("error", perr))
+			lastErr = perr
 			failedCount++
 			continue
 		}

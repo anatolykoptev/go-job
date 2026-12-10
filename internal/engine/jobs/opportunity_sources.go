@@ -3,6 +3,8 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 
 	"github.com/anatolykoptev/go_job/internal/engine"
 )
@@ -98,6 +100,31 @@ func FreelanceSourceNames() []string {
 		names = append(names, s.name)
 	}
 	return names
+}
+
+// callSourceGuarded invokes one source fn under defer/recover so a panic
+// inside a single source costs only that source (#378): the panic is contained
+// here, converted to an error naming the source, and logged with slog.Error.
+// The panicked flag lets the caller record outcome=panic
+// (engine.SourceOutcomePanic) instead of a classifySourceOutcome value and
+// continue with the next source — so the sources after the panic still run and
+// the kind's Persist* call still receives the rows gathered before it.
+//
+// The panicking call's own items are lost (fn's return value is gone with the
+// stack); the guard contains the fan-out, not a partial result inside fn.
+func callSourceGuarded[T any](name string, call func() ([]T, error)) (items []T, err error, panicked bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			panicked = true
+			items = nil
+			err = fmt.Errorf("source %s panicked: %v", name, r)
+			slog.Error("opportunity_search: source panicked",
+				slog.String("source", name),
+				slog.Any("panic", r))
+		}
+	}()
+	items, err = call()
+	return items, err, false
 }
 
 // classifySourceOutcome maps a fetch result (row count + error) to the bounded

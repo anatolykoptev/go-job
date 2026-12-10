@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/anatolykoptev/go_job/internal/engine"
 )
 
@@ -239,5 +242,156 @@ func TestF3_SourceNames_Complete(t *testing.T) {
 	fn := FreelanceSourceNames()
 	if len(fn) != len(freelanceFetchSources) {
 		t.Errorf("FreelanceSourceNames len=%d != freelanceFetchSources len=%d — list is not derived from the table", len(fn), len(freelanceFetchSources))
+	}
+}
+
+// --- P1: per-source panic isolation inside a kind's fan-out (#378) ---
+
+// TestP1_PanicIsolation_BountyAndFreelance verifies that a panic inside one
+// source fn costs only that source: the panic does not escape
+// fetchAll*Impl, the source AFTER the panicking one still runs and its rows
+// are returned (so the kind's Persist* call still receives them), summary
+// holds both names (the panicking source at 0), the panicking source bumps
+// outcome=panic and the ok source bumps outcome=ok. Same shape for the
+// freelance fan-out.
+//
+// The source names are real registered ones (opire/bountyhub, remoteok/
+// himalayas) because IncrHuntSourceOutcome drops unregistered sources (the
+// cardinality guard); the fns themselves are replaced.
+//
+// Mutation: revert `panicked = true` to `panicked = false` in
+// callSourceGuarded (opportunity_sources.go:118) — the loop then labels the
+// panicking source fetch_error (the err path) instead of outcome=panic, so
+// the outcome=panic counter assertion (and the fetch_error cross-check) go
+// RED. Reverting the `if panicked { ... continue }` branch in
+// fetchAllBountiesImpl / fetchAllFreelanceImpl (opportunity_search.go) turns
+// the same assertions RED.
+func TestP1_PanicIsolation_BountyAndFreelance(t *testing.T) {
+	engine.InitTestRegistry()
+
+	origBounty := bountyFetchSources
+	origFreelance := freelanceFetchSources
+	t.Cleanup(func() {
+		bountyFetchSources = origBounty
+		freelanceFetchSources = origFreelance
+	})
+
+	// Bounty: panicking source FIRST, then an ok source. Without per-source
+	// containment the panic aborts the loop before bountyhub runs.
+	bountyFetchSources = []struct {
+		name string
+		fn   func(ctx context.Context, limit int) ([]engine.BountyListing, error)
+	}{
+		{"opire", func(_ context.Context, _ int) ([]engine.BountyListing, error) {
+			panic("malformed bounty response")
+		}},
+		{"bountyhub", func(_ context.Context, _ int) ([]engine.BountyListing, error) {
+			return []engine.BountyListing{{Title: "ok-bounty"}}, nil
+		}},
+	}
+
+	var (
+		bounties []engine.BountyListing
+		bSummary SourceSummary
+	)
+	assert.NotPanics(t, func() {
+		bounties, bSummary = fetchAllBountiesImpl(context.Background(), 10, false)
+	})
+
+	require.Len(t, bounties, 1, "the ok source's rows must reach the caller so Persist* still sees them")
+	assert.Equal(t, "ok-bounty", bounties[0].Title)
+	assert.Contains(t, bSummary, "opire", "summary must hold the panicking source")
+	assert.Contains(t, bSummary, "bountyhub", "summary must hold the ok source")
+	assert.Equal(t, 0, bSummary["opire"])
+	assert.Equal(t, 1, bSummary["bountyhub"])
+
+	snap := engine.GetMetrics()
+	assert.Equal(t, int64(1), snap["hunt_source_outcome_total{kind=bounty,source=opire,outcome="+engine.SourceOutcomePanic+"}"],
+		"panicking source must bump outcome=panic")
+	assert.Equal(t, int64(1), snap["hunt_source_outcome_total{kind=bounty,source=bountyhub,outcome=ok}"],
+		"ok source must bump outcome=ok")
+	assert.Equal(t, int64(0), snap["hunt_source_outcome_total{kind=bounty,source=opire,outcome=fetch_error}"],
+		"a panic must NOT be laundered into fetch_error")
+
+	// Freelance: same shape — remoteok panics, himalayas must still run.
+	freelanceFetchSources = []struct {
+		name string
+		fn   func(ctx context.Context, limit int) ([]engine.FreelanceJob, error)
+	}{
+		{"remoteok", func(_ context.Context, _ int) ([]engine.FreelanceJob, error) {
+			panic("malformed freelance response")
+		}},
+		{"himalayas", func(_ context.Context, _ int) ([]engine.FreelanceJob, error) {
+			return []engine.FreelanceJob{{Title: "ok-job"}}, nil
+		}},
+	}
+
+	var (
+		fJobs    []engine.FreelanceJob
+		fSummary SourceSummary
+	)
+	assert.NotPanics(t, func() {
+		fJobs, fSummary = fetchAllFreelanceImpl(context.Background(), 10, false)
+	})
+
+	require.Len(t, fJobs, 1, "the ok source's rows must reach the caller so Persist* still sees them")
+	assert.Equal(t, "ok-job", fJobs[0].Title)
+	assert.Contains(t, fSummary, "remoteok")
+	assert.Contains(t, fSummary, "himalayas")
+	assert.Equal(t, 0, fSummary["remoteok"])
+	assert.Equal(t, 1, fSummary["himalayas"])
+
+	snap = engine.GetMetrics()
+	assert.Equal(t, int64(1), snap["hunt_source_outcome_total{kind=freelance,source=remoteok,outcome="+engine.SourceOutcomePanic+"}"],
+		"panicking source must bump outcome=panic")
+	assert.Equal(t, int64(1), snap["hunt_source_outcome_total{kind=freelance,source=himalayas,outcome=ok}"],
+		"ok source must bump outcome=ok")
+}
+
+// --- P2: pre-touch covers the panic outcome for every registered source (#378) ---
+
+// TestP2_Pretouch_PanicOutcome_AllSources verifies that after engine.Init
+// (warmAlertBoundedMetrics) every source in the registered hunt-source
+// registry has hunt_source_outcome_total{...,outcome=panic} present at 0 —
+// so a panic that has never fired is a visible 0-series, not a missing one.
+// Expected keys are DERIVED from the registry's source lists (the same
+// *SourceNames() the jobs init() registers), never hand-listed: adding a
+// source or an outcome keeps this true.
+//
+// Mutation: revert the warmAlertBoundedMetrics pre-touch loop
+// (metrics.go:1320, `for _, oc := range huntSourceOutcomes`) to the
+// hand-written four-outcome slice — the panic keys are no longer
+// pre-registered and the existence assertion goes RED. (The FormatMetrics
+// loop at metrics.go:964 and huntSourceOutcomes itself at metrics.go:692
+// fail the same way if reverted.)
+func TestP2_Pretouch_PanicOutcome_AllSources(t *testing.T) {
+	// Save/restore Cfg fields that TestMain set up — engine.Init replaces
+	// Cfg with the passed Config{} (same pattern as TestF3).
+	origHTTPClient := engine.Cfg.HTTPClient
+	origFetchTimeout := engine.Cfg.FetchTimeout
+	engine.Init(engine.Config{})
+	engine.Cfg.HTTPClient = origHTTPClient
+	engine.Cfg.FetchTimeout = origFetchTimeout
+
+	snap := engine.GetMetrics()
+
+	kinds := map[string][]string{
+		"bounty":    BountySourceNames(),
+		"security":  SecuritySourceNames(),
+		"freelance": FreelanceSourceNames(),
+	}
+	for kind, sources := range kinds {
+		for _, src := range sources {
+			key := "hunt_source_outcome_total{kind=" + kind + ",source=" + src +
+				",outcome=" + engine.SourceOutcomePanic + "}"
+			v, ok := snap[key]
+			if !ok {
+				t.Errorf("P2 FAIL: %s not pre-touched by warmAlertBoundedMetrics — series must exist at 0", key)
+				continue
+			}
+			if v != 0 {
+				t.Errorf("P2 FAIL: pre-touched %s must be 0, got %d", key, v)
+			}
+		}
 	}
 }
