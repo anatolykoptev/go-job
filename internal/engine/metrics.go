@@ -263,6 +263,10 @@ const (
 	// and must never become a metric label.
 	MetricHimalayasUnrecognisedSalaryPeriod = "himalayas_unrecognised_salary_period_total"
 
+	// himalayasUnrecognisedSalaryPeriodSeries is the one series key shared by the
+	// increment, the startup zero baseline and the flat-text pre-touch.
+	himalayasUnrecognisedSalaryPeriodSeries = MetricHimalayasUnrecognisedSalaryPeriod + "{recognised=false}"
+
 	// MetricStructuredPrecedence is the labelled counter
 	// gojob_structured_precedence_total{source,outcome}.
 	// Bumped by jobs.StructuredMatcher.Match for every LLM-emitted job record
@@ -828,7 +832,7 @@ func FormatMetrics() string {
 	}
 	// Himalayas salary-period failures pre-touched so a rate()-floor alert sees 0
 	// before the first unrecognised period. The label is a fixed boolean string.
-	keys = append(keys, MetricHimalayasUnrecognisedSalaryPeriod+"{recognised=false}")
+	keys = append(keys, himalayasUnrecognisedSalaryPeriodSeries)
 	// ATS fetch-error counters pre-touched so rate()-floor alerts see 0 before the
 	// first board-fetch error — same pattern as discovery URL pre-touch above.
 	// 3 platforms × 4 reasons = 12 series (bounded, safe cardinality).
@@ -1349,7 +1353,7 @@ func warmAlertBoundedMetrics() {
 	}
 	// Pre-register the fixed-label himalayas salary-period failure series so the
 	// first unrecognised period after a restart is visible to increase()-based alerts.
-	reg.Add(MetricHimalayasUnrecognisedSalaryPeriod+"{recognised=false}", 0)
+	reg.Add(himalayasUnrecognisedSalaryPeriodSeries, 0)
 	// ESC-2: pre-register the three scoring-degradation gauges at 0 so
 	// equality-based alerts (gojob_hunt_scoring_degraded == 1) have a series
 	// to evaluate before the first real event. SetHuntScoringDegraded
@@ -1554,7 +1558,7 @@ func IncrATSFetchErrors(platform, reason string) {
 // free-text API period can never reach Prometheus cardinality; the period text
 // belongs only in the per-response warning log.
 func IncrHimalayasUnrecognisedSalaryPeriod() {
-	reg.Incr(MetricHimalayasUnrecognisedSalaryPeriod + "{recognised=false}")
+	reg.Incr(himalayasUnrecognisedSalaryPeriodSeries)
 }
 
 // validStructuredPrecedenceSources bounds the source label for

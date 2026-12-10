@@ -193,30 +193,38 @@ func annualizeHimalayasSalary(v *float64, period string) int {
 	if v == nil {
 		return 0
 	}
-	switch strings.ToLower(period) {
-	case "hourly":
-		return int(math.Round(*v * 2080))
-	case "annual", "yearly", "":
-		return int(math.Round(*v))
-	default:
+	mult, ok := himalayasAnnualMultiplier(period)
+	if !ok {
 		// daily, weekly, monthly, … — fail closed (0 = undisclosed) rather
 		// than pass an unknown period through as annual. Counting and logging
 		// happen once per row/response in parseHimalayasResponse, not once per
 		// min/max call here.
 		return 0
 	}
+	return int(math.Round(*v * mult))
+}
+
+// himalayasAnnualMultiplier is the single definition of which salaryPeriod
+// values have a conversion: hourly (2080 h/yr), annual/yearly/empty (as-is).
+// Both the conversion and the unrecognised-period telemetry derive from it, so
+// a period cannot be converted without being counted as recognised, or the
+// reverse.
+func himalayasAnnualMultiplier(period string) (float64, bool) {
+	switch strings.ToLower(period) {
+	case "hourly":
+		return 2080, true
+	case "annual", "yearly", "":
+		return 1, true
+	default:
+		return 0, false
+	}
 }
 
 // himalayasPeriodRecognised reports whether salaryPeriod has a conversion
-// annualizeHimalayasSalary can apply confidently. The match is deliberately
-// identical to that function's accepted periods and is case-insensitive.
+// annualizeHimalayasSalary can apply confidently.
 func himalayasPeriodRecognised(period string) bool {
-	switch strings.ToLower(period) {
-	case "hourly", "annual", "yearly", "":
-		return true
-	default:
-		return false
-	}
+	_, ok := himalayasAnnualMultiplier(period)
+	return ok
 }
 
 // parsePubDate handles pubDate as either a JSON string or a Unix timestamp number.
