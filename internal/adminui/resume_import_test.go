@@ -434,14 +434,17 @@ func TestResumeImport_MergeApplyPayloadGuards(t *testing.T) {
 		return tok
 	}
 
-	// tampered signature — flip the last sig char
+	// tampered signature — flip the FIRST sig char. The last char of a
+	// 43-char RawURL base64 HMAC carries only 4 data bits, so flipping it
+	// can decode to identical bytes and the tampered token would verify
+	// (~6% flake). The first char carries all 6 bits.
 	bad := good()
-	c := bad[len(bad)-1]
+	sigAt := strings.Index(bad, ".") + 1
 	flip := "A"
-	if c == 'A' {
+	if bad[sigAt] == 'A' {
 		flip = "B"
 	}
-	bad = bad[:len(bad)-1] + flip
+	bad = bad[:sigAt] + flip + bad[sigAt+1:]
 	w := selfServePost(t, fx.handler, cookies, fx.csrfKey, adminBasePath+"/resume/import",
 		url.Values{"mode": {"apply"}, "merge_payload": {bad}})
 	require.Contains(t, w.Body.String(), "refused")

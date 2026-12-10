@@ -34,8 +34,11 @@ type Query struct {
 	EasyApply                                                                 bool
 }
 
-// groupAll is the sentinel group name matched by platform=all fan-out.
-const groupAll = "all"
+// GroupAll is the sentinel group name matched by platform=all fan-out. It is
+// exported so tool schemas derive the sentinel from here instead of repeating it.
+const GroupAll = "all"
+
+const groupAll = GroupAll
 
 // Registry maps platform names to Sources, preserving insertion order.
 type Registry struct {
