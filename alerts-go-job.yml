@@ -440,13 +440,18 @@ groups:
       # not just a dry query (docs/runbooks/source-health.md, Step 2 — empty).
       # The runbook states no numeric threshold, so this uses a conservative
       # one: ratio > 0.9 over a 6h window AND at least 10 ok+empty outcomes in
-      # that window (a single dry niche query must not fire it), sustained 1h.
+      # that window (a single dry niche query must not fire it), AND at least
+      # one outcome="ok" in the last 3d (the runbook condition is a platform that
+      # PREVIOUSLY returned results; a new or never-working source is not it),
+      # sustained 1h.
       - alert: GojobSourceEmptyRatio
         expr: |
           (sum by (platform) (increase(gojob_platform_results_total{outcome="empty"}[6h]))
             / sum by (platform) (increase(gojob_platform_results_total{outcome=~"ok|empty"}[6h])) > 0.9)
           and
           (sum by (platform) (increase(gojob_platform_results_total{outcome=~"ok|empty"}[6h])) > 10)
+          and
+          (sum by (platform) (increase(gojob_platform_results_total{outcome="ok"}[3d])) > 0)
         for: 1h
         labels:
           severity: warning
@@ -459,7 +464,8 @@ groups:
           description: |
             Connector {{ $labels.platform }} returned outcome="empty" for more
             than 90% of its ok+empty outcomes over the last 6h (minimum 10
-            outcomes), sustained for 1h. The runbook threshold is
+            outcomes) after returning results within the last 3d, sustained for
+            1h. The runbook threshold is
             empty/(ok+empty) trending to 1.0; 0.9 is a conservative choice
             because the runbook states no exact number. Signals a broken
             discovery dependency, not just a dry query.
@@ -525,21 +531,22 @@ groups:
             recency pre-filter drops every job from this platform as stale.
 
             Triage:
-              Check hunt_score_filtered_total{stage="recency"} for a matching spike.
-            Runbook: docs/runbooks/fit-scoring.md (hunt_score_filtered_total).
+              Check gojob_hunt_score_filtered_total{stage="recency"} for a matching spike.
+            Runbook: docs/runbooks/fit-scoring.md (gojob_hunt_score_filtered_total).
 
       # LLM scorer failures = parse_fail or llm_error spiking. With
       # HUNT_SCORE_FAIL_OPEN=true (default) jobs still notify but degrade to
       # unscored cards. docs/runbooks/fit-scoring.md describes a "spike"
       # without a numeric threshold, so this uses a conservative ratio: more
       # than 25% of LLM scoring calls failing over 1h, minimum 20 calls,
-      # sustained 15m.
+      # sustained 15m. result="skipped_budget" is excluded from the ratio and
+      # the volume floor: those jobs never reach the LLM.
       - alert: GojobHuntScoreLLMFailures
         expr: |
           (sum(increase(gojob_hunt_score_llm_total{result=~"parse_fail|llm_error"}[1h]))
-            / sum(increase(gojob_hunt_score_llm_total[1h])) > 0.25)
+            / sum(increase(gojob_hunt_score_llm_total{result!="skipped_budget"}[1h])) > 0.25)
           and
-          (sum(increase(gojob_hunt_score_llm_total[1h])) > 20)
+          (sum(increase(gojob_hunt_score_llm_total{result!="skipped_budget"}[1h])) > 20)
         for: 15m
         labels:
           severity: warning

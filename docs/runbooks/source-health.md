@@ -126,7 +126,8 @@ increase(gojob_platform_results_total{outcome=~"error|parse_fail|no_key"}[1h]) >
 ```
 
 The error leg of that condition is the `GojobSourceErrors` alert rule in
-`alerts-go-job.yml` (`parse_fail` and `no_key` have their own dedicated rules).
+`alerts-go-job.yml` (`for: 10m`; `parse_fail` and `no_key` have their own
+dedicated rules).
 
 Severity: `warning` — routes via dozor webhook, 5-minute hold, 12-hour grouping.
 
