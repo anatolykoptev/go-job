@@ -1,0 +1,59 @@
+name: oxred
+
+# Runs oxred (https://github.com/anatolykoptev/oxred) on every pull request:
+# whether the new or changed tests go RED when the production change is
+# reverted. Informational: `fail-on: none` keeps a verdict from failing the
+# job; a broken run (no readable verdict, ERROR, USAGE) still does. The text
+# report lands in the job summary; the JSON summary is uploaded twice: by the
+# action under `<repo>-<pr>`, and as `oxred-<pr>` with the file name
+# `<repo>-<pr>.json` that `oxred stats --import` reads the repo and pull
+# request number from.
+#
+# Same runner and toolchain as preflight (`ubuntu-24.04-arm`, latest stable Go).
+# The DB round-trip tests skip without DATABASE_URL, so no Postgres service
+# here: oxred judges the tests that run without one.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: oxred-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  oxred:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      GOWORK: off
+      REPORT: ${{ github.event.repository.name }}-${{ github.event.pull_request.number }}.json
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the action needs both the PR base and head commits
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          # Fleet policy, as in preflight: latest patched toolchain (go.mod is
+          # the minimum, not the pin). oxred itself needs Go 1.27.4 or newer.
+          go-version: stable
+          cache: true
+
+      - uses: anatolykoptev/oxred@v0.2.3
+        with:
+          fail-on: none
+          json-path: ${{ env.REPORT }}
+
+      - name: Upload the report for oxred stats --import
+        if: always() && hashFiles(env.REPORT) != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: oxred-${{ github.event.pull_request.number }}
+          path: ${{ env.REPORT }}
+          retention-days: 30
