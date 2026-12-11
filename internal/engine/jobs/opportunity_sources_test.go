@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -259,13 +263,9 @@ func TestF3_SourceNames_Complete(t *testing.T) {
 // himalayas) because IncrHuntSourceOutcome drops unregistered sources (the
 // cardinality guard); the fns themselves are replaced.
 //
-// Mutation: revert `panicked = true` to `panicked = false` in
-// callSourceGuarded (opportunity_sources.go:118) — the loop then labels the
-// panicking source fetch_error (the err path) instead of outcome=panic, so
-// the outcome=panic counter assertion (and the fetch_error cross-check) go
-// RED. Reverting the `if panicked { ... continue }` branch in
-// fetchAllBountiesImpl / fetchAllFreelanceImpl (opportunity_search.go) turns
-// the same assertions RED.
+// Mutation: remove the panic outcome increment in callSourceGuarded to make
+// the panic counter assertion fail. Inverting the if panicked branch in
+// fetchAllBountiesImpl or fetchAllFreelanceImpl also fails these assertions.
 func TestP1_PanicIsolation_BountyAndFreelance(t *testing.T) {
 	engine.InitTestRegistry()
 
@@ -346,6 +346,73 @@ func TestP1_PanicIsolation_BountyAndFreelance(t *testing.T) {
 		"panicking source must bump outcome=panic")
 	assert.Equal(t, int64(1), snap["hunt_source_outcome_total{kind=freelance,source=himalayas,outcome=ok}"],
 		"ok source must bump outcome=ok")
+}
+
+// Mutation: invert the if panicked branch in fetchAllSecurityImpl or remove
+// the panic outcome increment in callSourceGuarded.
+func TestSecurityPanicIsolation_NonBTD(t *testing.T) {
+	engine.InitTestRegistry()
+
+	originalBTD, originalNonBTD := securitySources, securityFetchSources
+	t.Cleanup(func() {
+		securitySources, securityFetchSources = originalBTD, originalNonBTD
+	})
+	securitySources = nil
+	sources := slices.Clone(originalNonBTD[:2])
+	sources[0].fn = func(context.Context, int) ([]engine.SecurityProgram, error) {
+		panic("malformed security response")
+	}
+	healthy := []engine.SecurityProgram{{Name: "healthy non-BTD program"}}
+	sources[1].fn = func(context.Context, int) ([]engine.SecurityProgram, error) {
+		return healthy, nil
+	}
+	securityFetchSources = sources
+
+	rows, summary := fetchAllSecurityImpl(context.Background(), 10, false)
+	require.Equal(t, healthy, rows)
+	assert.Equal(t, SourceSummary{"btd": 0, sources[0].name: 0, sources[1].name: 1}, summary)
+	metrics := engine.GetMetrics()
+	assert.Equal(t, int64(1), metrics["hunt_source_outcome_total{kind=security,source="+sources[0].name+",outcome="+engine.SourceOutcomePanic+"}"])
+	assert.Equal(t, int64(0), metrics["hunt_source_outcome_total{kind=security,source="+sources[0].name+",outcome=fetch_error}"])
+}
+
+// Mutation: invert the if panicked branch in fetchAllSecurityPrograms,
+// remove its lastErr assignment, or remove the increment in callSourceGuarded.
+func TestSecurityPanicIsolation_BTD(t *testing.T) {
+	engine.InitTestRegistry()
+
+	originalSources, originalClient := securitySources, engine.Cfg.HTTPClient
+	t.Cleanup(func() {
+		securitySources, engine.Cfg.HTTPClient = originalSources, originalClient
+	})
+	engine.Cfg.HTTPClient = &http.Client{Transport: securityPanicTestTransport{}}
+	sources := slices.Clone(originalSources[:2])
+	sources[0].parser = func([]byte) ([]engine.SecurityProgram, error) {
+		panic("malformed BTD response")
+	}
+	healthy := []engine.SecurityProgram{{Name: "healthy BTD program"}}
+	sources[1].parser = func([]byte) ([]engine.SecurityProgram, error) {
+		return healthy, nil
+	}
+	securitySources = sources
+
+	rows, err := fetchAllSecurityPrograms(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, healthy, rows)
+	metrics := engine.GetMetrics()
+	assert.Equal(t, int64(1), metrics["hunt_source_outcome_total{kind=security,source="+sources[0].platform+",outcome="+engine.SourceOutcomePanic+"}"])
+	assert.Equal(t, int64(0), metrics["hunt_source_outcome_total{kind=security,source="+sources[0].platform+",outcome=parse_error}"])
+
+	securitySources = sources[:1]
+	rows, err = fetchAllSecurityPrograms(context.Background())
+	require.EqualError(t, err, "security: all sources failed: source "+sources[0].platform+" panicked: malformed BTD response")
+	assert.Empty(t, rows)
+}
+
+type securityPanicTestTransport struct{}
+
+func (securityPanicTestTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("[]"))}, nil
 }
 
 // --- P2: pre-touch covers the panic outcome for every registered source (#378) ---

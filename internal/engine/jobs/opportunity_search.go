@@ -149,11 +149,10 @@ func fetchAllBountiesImpl(ctx context.Context, limit int, applyCap bool) ([]engi
 	// AnalyzeBounty (on-demand single-issue analysis) still references it.
 
 	for _, s := range bountyFetchSources {
-		bounties, err, panicked := callSourceGuarded(s.name, func() ([]engine.BountyListing, error) {
+		bounties, err, panicked := callSourceGuarded("bounty", s.name, func() ([]engine.BountyListing, error) {
 			return s.fn(ctx, limit)
 		})
 		if panicked {
-			engine.IncrHuntSourceOutcome("bounty", s.name, engine.SourceOutcomePanic)
 			summary[s.name] = 0
 			continue
 		}
@@ -225,11 +224,10 @@ func fetchAllSecurityImpl(ctx context.Context, limit int, applyCap bool) ([]engi
 	}
 
 	for _, s := range securityFetchSources {
-		programs, err, panicked := callSourceGuarded(s.name, func() ([]engine.SecurityProgram, error) {
+		programs, err, panicked := callSourceGuarded("security", s.name, func() ([]engine.SecurityProgram, error) {
 			return s.fn(ctx, limit)
 		})
 		if panicked {
-			engine.IncrHuntSourceOutcome("security", s.name, engine.SourceOutcomePanic)
 			summary[s.name] = 0
 			continue
 		}
@@ -271,11 +269,10 @@ func fetchAllFreelanceImpl(ctx context.Context, limit int, applyCap bool) ([]eng
 	summary := make(SourceSummary)
 
 	for _, s := range freelanceFetchSources {
-		jobs, err, panicked := callSourceGuarded(s.name, func() ([]engine.FreelanceJob, error) {
+		jobs, err, panicked := callSourceGuarded("freelance", s.name, func() ([]engine.FreelanceJob, error) {
 			return s.fn(ctx, limit)
 		})
 		if panicked {
-			engine.IncrHuntSourceOutcome("freelance", s.name, engine.SourceOutcomePanic)
 			summary[s.name] = 0
 			continue
 		}

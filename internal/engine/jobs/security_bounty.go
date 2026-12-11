@@ -101,11 +101,10 @@ func fetchAllSecurityPrograms(ctx context.Context) ([]engine.SecurityProgram, er
 			continue
 		}
 
-		programs, perr, panicked := callSourceGuarded(src.platform, func() ([]engine.SecurityProgram, error) {
+		programs, perr, panicked := callSourceGuarded("security", src.platform, func() ([]engine.SecurityProgram, error) {
 			return src.parser(data)
 		})
 		if panicked {
-			engine.IncrHuntSourceOutcome("security", src.platform, engine.SourceOutcomePanic)
 			lastErr = perr
 			failedCount++
 			continue
