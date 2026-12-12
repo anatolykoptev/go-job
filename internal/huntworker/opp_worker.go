@@ -65,10 +65,14 @@ func (w *OppWorker) Run(ctx context.Context) {
 }
 
 // runCycle executes one full ingest cycle for all three opportunity kinds.
-// Each kind runs in its own closure with a defer-recover so a panic in one
-// source (e.g. a malformed parser response) cannot abort the remaining kinds
-// or prevent the next scheduled cycle. Mirrors the per-platform panic isolation
-// in the ATS Worker.
+// Panic isolation is two-layered. Inside each kind, every source fn runs under
+// its own defer-recover (jobs.callSourceGuarded), so a panic in one source
+// (e.g. a malformed parser response) costs only that source: the remaining
+// sources of that kind still run and the kind's Persist* call still receives
+// the rows gathered before the panic. On top of that, each kind runs in its
+// own closure with a defer-recover, so anything that escapes a source guard
+// still cannot abort the remaining kinds or prevent the next scheduled cycle.
+// Mirrors the per-platform panic isolation in the ATS Worker.
 func (w *OppWorker) runCycle(ctx context.Context) {
 	start := time.Now()
 	slog.Info("opp worker: cycle start")

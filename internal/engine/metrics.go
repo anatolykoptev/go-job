@@ -461,7 +461,7 @@ const (
 	// MetricHuntSourceOutcome is the labelled counter
 	// gojob_hunt_source_outcome_total{kind,source,outcome}.
 	// Emitted once per source per cycle from the scheduled fan-outs.
-	// outcome ∈ {ok, empty, fetch_error, parse_error} — bounded enum.
+	// outcome ∈ {ok, empty, fetch_error, parse_error, panic} — bounded enum.
 	//
 	// Complements freshness: separates "fetched fine, genuinely empty" from
 	// "fetch failed" from "fetch succeeded, decode failed" — the distinction
@@ -666,14 +666,34 @@ const (
 	sourceOutcomeEmpty      = "empty"
 	sourceOutcomeFetchError = "fetch_error"
 	sourceOutcomeParseError = "parse_error"
+
+	// SourceOutcomePanic labels a source whose fetch/parse function panicked
+	// (contained by the per-source guard in jobs.callSourceGuarded, #378). It
+	// is exported so the jobs fan-out loops bump outcome=panic without
+	// repeating the literal.
+	SourceOutcomePanic = "panic"
 )
 
-// validHuntSourceOutcomes bounds the outcome label for
-// hunt_source_outcome_total. Unrecognised values are rejected.
-var validHuntSourceOutcomes = map[string]bool{
-	sourceOutcomeOk: true, sourceOutcomeEmpty: true,
-	sourceOutcomeFetchError: true, sourceOutcomeParseError: true,
+// huntSourceOutcomes is the SINGLE source of truth for the bounded outcome
+// label set of hunt_source_outcome_total: validHuntSourceOutcomes (the
+// cardinality guard) and both pre-touch loops (FormatMetrics and
+// warmAlertBoundedMetrics) are derived from it, so a new outcome is added in
+// exactly one place.
+var huntSourceOutcomes = []string{
+	sourceOutcomeOk, sourceOutcomeEmpty, sourceOutcomeFetchError,
+	sourceOutcomeParseError, SourceOutcomePanic,
 }
+
+// validHuntSourceOutcomes bounds the outcome label for
+// hunt_source_outcome_total. Unrecognised values are rejected. Derived from
+// huntSourceOutcomes — never hand-maintained.
+var validHuntSourceOutcomes = func() map[string]bool {
+	m := make(map[string]bool, len(huntSourceOutcomes))
+	for _, oc := range huntSourceOutcomes {
+		m[oc] = true
+	}
+	return m
+}()
 
 // validHuntSourceKinds bounds the kind label for the hunt source metrics.
 // Distinct from validHuntKinds (which is for hunt_ingest_total and includes
@@ -941,7 +961,7 @@ func FormatMetrics() string {
 	for kind, sources := range registeredHuntSources {
 		for _, src := range sources {
 			keys = append(keys, MetricHuntSourceLastSuccess+"{kind="+kind+",source="+src+"}")
-			for _, oc := range []string{sourceOutcomeOk, sourceOutcomeEmpty, sourceOutcomeFetchError, sourceOutcomeParseError} {
+			for _, oc := range huntSourceOutcomes {
 				keys = append(keys, MetricHuntSourceOutcome+"{kind="+kind+",source="+src+",outcome="+oc+"}")
 			}
 		}
@@ -1297,7 +1317,7 @@ func warmAlertBoundedMetrics() {
 	for kind, sources := range registeredHuntSources {
 		for _, src := range sources {
 			reg.Gauge(MetricHuntSourceLastSuccess + "{kind=" + kind + ",source=" + src + "}").Set(0)
-			for _, oc := range []string{sourceOutcomeOk, sourceOutcomeEmpty, sourceOutcomeFetchError, sourceOutcomeParseError} {
+			for _, oc := range huntSourceOutcomes {
 				reg.Add(MetricHuntSourceOutcome+"{kind="+kind+",source="+src+",outcome="+oc+"}", 0)
 			}
 		}
