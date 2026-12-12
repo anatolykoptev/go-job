@@ -2,6 +2,24 @@
 
 All notable changes to go_job are documented here.
 
+## [1.23.0](https://github.com/anatolykoptev/go-job/compare/v1.22.9...v1.23.0) (2026-12-12)
+
+
+### Features
+
+* **alerts:** rules for the remaining documented source and scoring thresholds ([#188](https://github.com/anatolykoptev/go-job/issues/188)) ([#575](https://github.com/anatolykoptev/go-job/issues/575)) ([897d304](https://github.com/anatolykoptev/go-job/commit/897d304026db672275164719bb0d6a81c812f5d2))
+* **hunt:** retention prune, job-score FK cascade, no-op security upserts ([#553](https://github.com/anatolykoptev/go-job/issues/553)) ([0989893](https://github.com/anatolykoptev/go-job/commit/0989893fbbb6ba8efef8234fe87b300711fcc6ff))
+
+
+### Bug Fixes
+
+* **engine:** pre-register hunt scoring degraded and score LLM counters at 0 ([#564](https://github.com/anatolykoptev/go-job/issues/564)) ([da43e02](https://github.com/anatolykoptev/go-job/commit/da43e02ff56c2e2bc9dbf146ef4a86a707011409))
+* **himalayas:** count rows with an unrecognised salaryPeriod and warn once per response ([#571](https://github.com/anatolykoptev/go-job/issues/571)) ([b94cdb6](https://github.com/anatolykoptev/go-job/commit/b94cdb6f7ed47cb924d2f349f8aa94d6c1d182ac))
+* **huntworker:** contain a panic per source and label it outcome=panic ([#578](https://github.com/anatolykoptev/go-job/issues/578)) ([f3f2c05](https://github.com/anatolykoptev/go-job/commit/f3f2c05bde12e19f044071250b167f0f46929443))
+* **job_search:** derive platform filter values from the source registry ([#566](https://github.com/anatolykoptev/go-job/issues/566)) ([9fa2ecd](https://github.com/anatolykoptev/go-job/commit/9fa2ecd4b45b53b46705ff03e8d4a2670de46aa0))
+* **job_search:** keep per-source outcome in a spilled response ([#574](https://github.com/anatolykoptev/go-job/issues/574)) ([1852623](https://github.com/anatolykoptev/go-job/commit/1852623e8a9101be717dd1d111075ce22f618078))
+* **job_search:** report 403/429/challenge refusals as blocked, not failed ([#568](https://github.com/anatolykoptev/go-job/issues/568)) ([80f5a13](https://github.com/anatolykoptev/go-job/commit/80f5a13ac55b0698dded5176e325cbcd1e768142))
+
 ## [1.22.9](https://github.com/anatolykoptev/go-job/compare/v1.22.8...v1.22.9) (2026-11-01)
 
 
