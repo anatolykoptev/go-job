@@ -423,14 +423,13 @@ func (securityPanicTestTransport) RoundTrip(*http.Request) (*http.Response, erro
 // so a panic that has never fired is a visible 0-series, not a missing one.
 // Expected keys are DERIVED from the registry's source lists (the same
 // *SourceNames() the jobs init() registers), never hand-listed: adding a
-// source or an outcome keeps this true.
+// source or an outcome keeps this true. Each series must also appear at 0
+// in the flat-text metrics output.
 //
 // Mutation: revert the warmAlertBoundedMetrics pre-touch loop
-// (metrics.go:1320, `for _, oc := range huntSourceOutcomes`) to the
-// hand-written four-outcome slice — the panic keys are no longer
-// pre-registered and the existence assertion goes RED. (The FormatMetrics
-// loop at metrics.go:964 and huntSourceOutcomes itself at metrics.go:692
-// fail the same way if reverted.)
+// (metrics.go:1320) to the four-outcome slice and the registry assertion
+// fails. Revert only the FormatMetrics outcome loop (metrics.go:964) to the
+// four-outcome slice and the flat-text assertion fails.
 func TestP2_Pretouch_PanicOutcome_AllSources(t *testing.T) {
 	// Save/restore Cfg fields that TestMain set up — engine.Init replaces
 	// Cfg with the passed Config{} (same pattern as TestF3).
@@ -441,6 +440,7 @@ func TestP2_Pretouch_PanicOutcome_AllSources(t *testing.T) {
 	engine.Cfg.FetchTimeout = origFetchTimeout
 
 	snap := engine.GetMetrics()
+	formatted := engine.FormatMetrics()
 
 	kinds := map[string][]string{
 		"bounty":    BountySourceNames(),
@@ -451,6 +451,9 @@ func TestP2_Pretouch_PanicOutcome_AllSources(t *testing.T) {
 		for _, src := range sources {
 			key := "hunt_source_outcome_total{kind=" + kind + ",source=" + src +
 				",outcome=" + engine.SourceOutcomePanic + "}"
+			if !strings.Contains(formatted, key+" 0\n") {
+				t.Errorf("flat-text metrics must emit %s at 0", key)
+			}
 			v, ok := snap[key]
 			if !ok {
 				t.Errorf("P2 FAIL: %s not pre-touched by warmAlertBoundedMetrics — series must exist at 0", key)
