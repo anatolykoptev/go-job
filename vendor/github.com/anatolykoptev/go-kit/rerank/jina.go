@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/anatolykoptev/go-kit/httputil"
 	"io"
 	"log/slog"
 	"net/http"
@@ -183,7 +184,7 @@ func (j *JinaRerankClient) RerankWithResult(ctx context.Context, query string, d
 			j.logger.Warn("jina rerank failed",
 				slog.String("model", j.model),
 				slog.Int("docs", len(docs)),
-				slog.Any("err", err),
+				slog.Any("err", httputil.RedactErr(err)),
 			)
 		}
 		return &Result{
@@ -313,8 +314,8 @@ func (j *JinaRerankClient) doRequest(ctx context.Context, bodyBytes []byte) (*ji
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			slog.Warn("jina: response body close failed",
-				slog.String("url", jinaEndpoint),
-				slog.Any("error", err),
+				slog.String("url", httputil.ForLog(jinaEndpoint)),
+				slog.Any("error", httputil.RedactErr(err)),
 			)
 		}
 	}()

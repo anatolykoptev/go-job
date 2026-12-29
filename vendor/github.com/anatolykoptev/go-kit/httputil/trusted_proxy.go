@@ -71,7 +71,9 @@ func TrustedProxyClientIP(trusted []netip.Prefix) func(*http.Request) string {
 // (bare IPs become /32 or /128) for [TrustedProxyClientIP]. Empty entries are
 // skipped; an invalid entry yields an error naming it. A list with no entries
 // at all (empty input, only separators) is an error: an unset variable must
-// not silently become "trust nobody".
+// not silently become "trust nobody". IPv4-mapped prefixes shorter than /96
+// are rejected because no unmapped peer or hop can ever fall inside them;
+// "::/0" stays accepted and trusts every native IPv6 peer.
 func ParseTrustedProxies(csv string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, raw := range strings.Split(csv, ",") {
@@ -90,7 +92,10 @@ func ParseTrustedProxies(csv string) ([]netip.Prefix, error) {
 			}
 			p = netip.PrefixFrom(addr, addr.BitLen())
 		}
-		if a := p.Addr(); a.Is4In6() && p.Bits() >= ipv4InIPv6Bits {
+		if a := p.Addr(); a.Is4In6() {
+			if p.Bits() < ipv4InIPv6Bits {
+				return nil, fmt.Errorf("httputil: invalid trusted proxy %q: IPv4-mapped prefix shorter than /96 can never match", entry)
+			}
 			p = netip.PrefixFrom(a.Unmap(), p.Bits()-ipv4InIPv6Bits)
 		}
 		out = append(out, p)

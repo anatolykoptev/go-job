@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/anatolykoptev/go-kit/httputil"
 	"io"
 	"log/slog"
 	"net/http"
@@ -84,8 +85,8 @@ func (c *Client) callCohere(ctx context.Context, query string, docs []string) (*
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			slog.Warn("rerank: response body close failed",
-				slog.String("url", c.cfg.url+"/v1/rerank"),
-				slog.Any("error", err),
+				slog.String("url", httputil.ForLog(c.cfg.url+"/v1/rerank")),
+				slog.Any("error", httputil.RedactErr(err)),
 			)
 		}
 	}()

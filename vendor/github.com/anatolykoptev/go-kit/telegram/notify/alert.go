@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/anatolykoptev/go-kit/httputil"
 	"log/slog"
 	"net/http"
 	"time"
@@ -195,15 +196,15 @@ func (s *alertSink) Alert(ctx context.Context, a Alert) error {
 		slog.Warn("notify: alert webhook delivery failed",
 			slog.String("alert", a.Name),
 			slog.String("severity", string(a.Severity)),
-			slog.Any("error", err))
+			slog.Any("error", httputil.RedactErr(err)))
 		s.m.Incr(metrics.Label(MetricAlertTotal, "severity", string(a.Severity), "result", "error"))
 		return nil // best-effort: caller must not fail on dozor outage
 	}
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			slog.Warn("notify: alert webhook response body close failed",
-				slog.String("url", s.webhookURL),
-				slog.Any("error", err),
+				slog.String("url", httputil.ForLog(s.webhookURL)),
+				slog.Any("error", httputil.RedactErr(err)),
 			)
 		}
 	}()

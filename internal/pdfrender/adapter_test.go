@@ -16,6 +16,28 @@ import (
 	dto "github.com/prometheus/client_model/go"
 )
 
+// The body may come directly from a client. An ordinary typesetting example
+// must stay on the page as text, including the name of the Typst function.
+func TestPDF_ClientMarkdownRemainsText(t *testing.T) {
+	requireRenderBinaries(t)
+	const doc = "## Notes\n\n```{=typst}\n#text(\"Example\")\n```\n\nFinal paragraph.\n"
+	pdf, err := New().PDF(context.Background(), doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("pdftotext", "-", "-")
+	cmd.Stdin = bytes.NewReader(pdf)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{"#text", "Example", "Final paragraph."} {
+		if !bytes.Contains(out, []byte(marker)) {
+			t.Errorf("expected literal %q in extracted document, got %q", marker, out)
+		}
+	}
+}
+
 // TestNormalizeTitleBlock covers the pure normalizeTitleBlock helper.
 // No external binaries required.
 func TestNormalizeTitleBlock(t *testing.T) {

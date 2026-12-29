@@ -5,7 +5,8 @@
 )
 
 // ligatures: false hardens ATS text extraction (fi/fl ligatures otherwise garble).
-#set text(font: "IBM Plex Sans", size: 10pt, fill: rgb("#0f172a"), ligatures: false)
+#let resume-text = (font: "IBM Plex Sans", size: 10pt, fill: rgb("#0f172a"), ligatures: false)
+#set text(..resume-text)
 #show link: set text(fill: rgb("#26428b"))
 // Vertical-rhythm cascade: line leading < item/paragraph spacing < section gap.
 // Each bullet is a clear unit (item gap > line leading) so multi-line bullets read distinctly.
@@ -13,10 +14,7 @@
 #set list(indent: 8pt, spacing: 0.78em)
 #set enum(indent: 8pt, spacing: 0.78em)
 
-// DEAD for resumes and cover letters, kept for any document that does emit a
-// `# ` heading. The name is set by a raw typst block in the CONTENT, at a size
-// this rule does not control — editing 19pt here moves nothing on a resume.
-// The content owns the header; see DESIGN.md.
+// Ordinary Markdown headings. A resume name uses the header layout below.
 #show heading.where(level: 1): it => {
   v(3.5mm, weak: true)
   text(size: 19pt, weight: "bold", fill: rgb("#0f172a"), tracking: -0.4pt, it.body)
@@ -71,14 +69,43 @@
 #show heading.where(level: 4): it => block(above: -2.3mm, below: 3.2mm)[
   #text(size: 10pt, weight: "regular", fill: rgb("#64748b"), it.body)
 ]
-#show raw.where(block: true): it => block(
-  fill:   rgb("#f8fafc"),
-  stroke: rgb("#e2e8f0") + 0.8pt,
-  radius: 5pt,
-  inset:  (x: 12pt, y: 10pt),
-  width:  100%,
-  text(font: "IBM Plex Mono", size: 9.5pt, fill: rgb("#334155"), it),
-)
+// Keep profile data in strings. The original layout put the divider below
+// the name. Newer resumes put it below the contacts.
+#show raw.where(block: true): it => {
+  let fields = it.text.split("\n")
+  if it.lang in ("resumeheader", "resumeheaderv1") and fields.len() == 3 and fields.all(f => f.starts-with("|")) {
+    // Raw blocks default to a monospace face even with a custom show rule.
+    set text(..resume-text)
+    // Markdown keeps double spaces around contact separators. Reproduce
+    // the single visible space the original markup layout gave each side.
+    let (name, headline, contacts) = fields.map(f => f.slice(1).replace(regex(" {2,}"), " "))
+    let divider = line(length: 100%, stroke: rgb("#cbd5e1") + 0.7pt)
+    text(size: 26pt, weight: "bold", fill: rgb("#0f172a"), tracking: -0.4pt, name)
+    if it.lang == "resumeheaderv1" {
+      v(1.6mm)
+      divider
+    }
+    v(2.4mm)
+    text(size: 11pt, weight: "semibold", fill: rgb("#1e293b"), headline)
+    linebreak()
+    v(0.8mm)
+    text(size: 10pt, fill: rgb("#64748b"), contacts)
+    if it.lang == "resumeheader" {
+      v(1.8mm)
+      divider
+      v(2.0mm)
+    }
+  } else {
+    block(
+      fill:   rgb("#f8fafc"),
+      stroke: rgb("#e2e8f0") + 0.8pt,
+      radius: 5pt,
+      inset:  (x: 12pt, y: 10pt),
+      width:  100%,
+      text(font: "IBM Plex Mono", size: 9.5pt, fill: rgb("#334155"), it),
+    )
+  }
+}
 #show raw.where(block: false): it => text(font: "IBM Plex Mono", size: 9.5pt, fill: rgb("#1e293b"), it)
 
 #show table: set table(stroke: (x, y) => {
@@ -88,4 +115,5 @@
 #show table.cell.where(y: 0): set text(weight: "bold", size: 9pt)
 #set table(inset: (x: 8pt, y: 6pt))
 
-// ── cover (title page) injected by Go before body ────────
+// Apply the OpenType override last for reliable text extraction.
+#set text(features: (liga: 0))

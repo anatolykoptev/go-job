@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/anatolykoptev/go_job/internal/engine"
+	"github.com/anatolykoptev/go_job/internal/engine/jobs/applications"
 	"github.com/google/uuid"
 )
 
@@ -86,7 +87,7 @@ Return ONLY the JSON object, no markdown, no explanation.`
 
 // markdownBodyShapeGuidance constrains the LLM-produced body for the markdown
 // format. The document header (name, headline, contacts, divider) is assembled
-// in Go from the profile DB — see assembleResumeHeader — so the LLM must never
+// in Go from the profile DB — see buildResumeMarkdownHeader — so the LLM must never
 // produce it. An LLM asked to retype an email will eventually mangle it, and a
 // wrong contact line on a resume is a silent, total failure.
 //
@@ -113,35 +114,11 @@ MARKDOWN DOCUMENT SHAPE — emit the BODY ONLY, never a header:
 // default to re-derive.
 const contactSeparator = "  ·  "
 
-// assembleResumeHeader builds the operator-approved typst header block from
-// profile data assembled in Go. The #v values and colours are the approved
-// vertical rhythm, matched to a reference to three decimals; the #line sits
-// under the contacts, never under the name (the operator's explicit decision).
-//
-// name and headline are inserted verbatim into typst content brackets; contacts
-// is the pre-joined, email-escaped contact line from buildResumeContacts.
-func assembleResumeHeader(name, headline, contacts string) string {
-	var b strings.Builder
-	b.WriteString("```{=typst}\n")
-	fmt.Fprintf(&b, "#text(size: 26pt, weight: \"bold\", fill: rgb(\"#0f172a\"), tracking: -0.4pt)[%s]\n", name)
-	b.WriteString("#v(2.4mm)\n")
-	fmt.Fprintf(&b, "#text(size: 11pt, weight: \"semibold\", fill: rgb(\"#1e293b\"))[%s]\n", headline)
-	b.WriteString("#linebreak()\n")
-	b.WriteString("#v(0.8mm)\n")
-	fmt.Fprintf(&b, "#text(size: 10pt, fill: rgb(\"#64748b\"))[%s]\n", contacts)
-	b.WriteString("#v(1.8mm)\n")
-	b.WriteString("#line(length: 100%, stroke: rgb(\"#cbd5e1\") + 0.7pt)\n")
-	b.WriteString("#v(2.0mm)\n")
-	b.WriteString("```\n")
-	return b.String()
-}
-
 // buildResumeContacts joins the present contact fields in the approved order
 // (location, email, github, linkedin), omitting empty fields so no empty slot
-// or doubled separator is emitted. The email is escaped as \@ inside the typst
-// bracket — an unescaped @ is a typst function-call sigil.
+// or doubled separator is emitted. The renderer treats every field as text.
 func buildResumeContacts(location, email, github, linkedin string) string {
-	fields := []string{location, escapeTypstEmail(email), github, linkedin}
+	fields := []string{location, email, github, linkedin}
 	present := make([]string, 0, 4)
 	for _, f := range fields {
 		if f != "" {
@@ -149,12 +126,6 @@ func buildResumeContacts(location, email, github, linkedin string) string {
 		}
 	}
 	return strings.Join(present, contactSeparator)
-}
-
-// escapeTypstEmail escapes the @ sigil in an email address for a typst content
-// bracket. Only @ is escaped; the rest of an email is typst-safe.
-func escapeTypstEmail(email string) string {
-	return strings.ReplaceAll(email, "@", "\\@")
 }
 
 // buildResumeHeadline builds the per-job headline: the role title plus two or
@@ -194,14 +165,14 @@ func matchedSpecialisations(required []string, candidateSkills []SkillRecord) []
 	return matched
 }
 
-// buildResumeMarkdownHeader assembles the Go-side typst header for the markdown
+// buildResumeMarkdownHeader assembles the plain-text header for the markdown
 // resume: the per-job headline (role title plus matched specialisations) and
 // the contact line straight from the profile DB, so an LLM can never mangle a
 // contact. Returns the full approved header block.
 func buildResumeMarkdownHeader(person *PersonRecord, jd jdRequirements, skills []SkillRecord) string {
 	headline := buildResumeHeadline(jd.RoleTitle, matchedSpecialisations(jd.RequiredSkills, skills))
 	contacts := buildResumeContacts(person.Location, person.Email, person.Links["github"], person.Links["linkedin"])
-	return assembleResumeHeader(person.Name, headline, contacts)
+	return applications.ResumeHeaderMarkdown(person.Name, headline, contacts)
 }
 
 // loadCompanyContext returns the optional company-research enrichment block for

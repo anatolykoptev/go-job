@@ -45,6 +45,10 @@ jobs:
           go-version: stable
           cache: true
 
+      # The full and reverted Go runs both use the real PDF renderer.
+      - name: Install PDF render toolchain
+        run: bash .github/scripts/install-pdf-tools.sh
+
       - uses: anatolykoptev/oxred@v0.2.3
         id: oxred
         with:
