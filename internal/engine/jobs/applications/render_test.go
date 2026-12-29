@@ -11,10 +11,9 @@ package applications_test
 // Skips cleanly when typst, pandoc, or pdftotext are absent — never blocks the
 // slim public build. Runs in PDF-enabled CI (WITH_PDF=true).
 //
-// RED-on-revert: remove pdfrender's liga-suppression injection (or remove the
-// `#set text(features: (liga: 0))` raw block from the fixture md) and this test
-// fails on fonts that substitute a ligature glyph whose ToUnicode entry maps to
-// the private-use block instead of the constituent codepoints.
+// The trusted resume theme owns the ligature settings. This checks the
+// extracted text for the installed fonts. The theme test separately verifies
+// that the final override is present even when a font maps ligatures to ASCII.
 
 import (
 	"bytes"
