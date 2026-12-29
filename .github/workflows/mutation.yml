@@ -87,22 +87,20 @@ jobs:
           DATABASE_URL: postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/gojob_test?sslmode=disable
         run: |
           set -uo pipefail
-          hard_files=""
+          hard_files=()
           fail=0
-          for f in $(ls internal/engine/jobs/schema/*.sql internal/hunt/schema/*.sql | sort); do
+          for f in internal/engine/jobs/schema/*.sql internal/hunt/schema/*.sql; do
             if head -1 "$f" | grep -q "^-- soft"; then
               psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f" >/dev/null 2>&1 \
                 || echo "soft migration skipped (extension absent): $f"
             else
-              hard_files="$hard_files $f"
+              hard_files+=("$f")
             fi
           done
-          if [ -n "$hard_files" ]; then
-            for f in $hard_files; do
-              psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f" \
-                || { echo "::error::hard migration failed: $f"; fail=1; }
-            done
-          fi
+          for f in "${hard_files[@]}"; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f" \
+              || { echo "::error::hard migration failed: $f"; fail=1; }
+          done
           [ "$fail" -eq 0 ] || { echo "::error::one or more hard migrations failed"; exit 1; }
 
       - name: Install gremlins
