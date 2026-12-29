@@ -139,42 +139,6 @@ var knownUnexercised = map[string]string{
 	"heading.where(level: 1)": "the resume header has its own layout. Ordinary documents can include a level-one heading",
 }
 
-// Saved resumes have used both divider positions. The adapter only recovers
-// strings, even if a field contains punctuation that used to be Typst markup.
-func TestSavedResumeHeader(t *testing.T) {
-	ref := referenceMarkdown(t)
-	lines := strings.SplitN(ref, "\n", 11)
-	if len(lines) != 11 {
-		t.Fatal("incomplete saved header fixture")
-	}
-	latest := strings.Join([]string{
-		lines[0], lines[1], lines[4], lines[5], lines[6], lines[7], lines[8],
-		"#v(1.8mm)", lines[3], "#v(2.0mm)", lines[9], lines[10],
-	}, "\n")
-	legacy := applications.NormalizeResumeHeader(ref)
-	if !strings.HasPrefix(legacy, "```resumeheaderv1\n") || !strings.Contains(legacy, "jordan@example.invalid") {
-		t.Fatal("original saved layout or contact was lost")
-	}
-	want := strings.Replace(legacy, "```resumeheaderv1\n", "```resumeheader\n", 1)
-	for _, sep := range []string{"\n", "\r\n"} {
-		doc := strings.ReplaceAll(latest, "\n", sep)
-		expected := strings.ReplaceAll(want, "\n", sep)
-		if got := applications.NormalizeResumeHeader(doc); got != expected || applications.NormalizeResumeHeader(got) != got {
-			t.Errorf("saved fields, layout or document body changed with separator %q", sep)
-		}
-	}
-	for _, doc := range []string{
-		"plain Markdown", "Preface\n\n" + ref, "```{=typst}\nExample\n```",
-		strings.Replace(latest, "#v(1.8mm)", "Extra line", 1),
-		strings.Replace(ref, "tracking: -0.4pt", "other formatting", 1),
-		strings.Replace(ref, "\n```\n", "\n```suffix\n", 1),
-	} {
-		if applications.NormalizeResumeHeader(doc) != doc {
-			t.Error("an unrecognized document was rewritten")
-		}
-	}
-}
-
 // Keep the visual contract at its source. The layout must remain outside
 // client Markdown, including the divider below the contacts in new resumes.
 func TestResumeHeaderLayout(t *testing.T) {

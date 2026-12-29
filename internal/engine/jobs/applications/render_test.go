@@ -24,8 +24,55 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/anatolykoptev/go_job/internal/engine/jobs/applications"
 	"github.com/anatolykoptev/go_job/internal/pdfrender"
 )
+
+// Saved resumes have used both divider positions. The parser only recovers
+// strings, even if a field contains punctuation that used to be Typst markup.
+func TestSavedResumeHeader(t *testing.T) {
+	data, err := os.ReadFile("../../../pdfrender/testdata/resume-reference.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := string(data)
+	lines := strings.SplitN(ref, "\n", 11)
+	if len(lines) != 11 {
+		t.Fatal("incomplete saved header fixture")
+	}
+	latest := strings.Join([]string{
+		lines[0], lines[1], lines[4], lines[5], lines[6], lines[7], lines[8],
+		"#v(1.8mm)", lines[3], "#v(2.0mm)", lines[9], lines[10],
+	}, "\n")
+	legacy := applications.NormalizeResumeHeader(ref)
+	if !strings.HasPrefix(legacy, "```resumeheaderv1\n") || !strings.Contains(legacy, "jordan@example.invalid") {
+		t.Fatal("original saved layout or contact was lost")
+	}
+	want := strings.Replace(legacy, "```resumeheaderv1\n", "```resumeheader\n", 1)
+	for _, sep := range []string{"\n", "\r\n"} {
+		doc := strings.ReplaceAll(latest, "\n", sep)
+		expected := strings.ReplaceAll(want, "\n", sep)
+		if got := applications.NormalizeResumeHeader(doc); got != expected || applications.NormalizeResumeHeader(got) != got {
+			t.Errorf("saved fields, layout or document body changed with separator %q", sep)
+		}
+	}
+	for _, doc := range []string{
+		applications.ResumeHeaderMarkdown("Sample", "```", ""),
+		"plain Markdown", "Preface\n\n" + ref, "```{=typst}\nExample\n```",
+		strings.Replace(latest, "#v(1.8mm)", "Extra line", 1),
+		strings.Replace(ref, "#linebreak()", "", 1),
+		strings.Replace(ref, "#v(2.4mm)", "#v(1mm)", 1),
+		strings.Replace(ref, "#v(0.8mm)", "#v(1mm)", 1),
+		strings.Replace(ref, "size: 11pt", "size: 12pt", 1),
+		strings.Replace(ref, "size: 10pt", "size: 12pt", 1),
+		strings.Replace(ref, "tracking: -0.4pt", "other formatting", 1),
+		strings.Replace(ref, "\n```\n", "\n```suffix\n", 1),
+	} {
+		if applications.NormalizeResumeHeader(doc) != doc {
+			t.Error("a document without a legacy header was rewritten")
+		}
+	}
+}
 
 // ligatureFixtureMD is a minimal resume snippet that triggers ff/fi/fl/ffi/ffl
 // ligature substitution in typical sans-serif fonts.
