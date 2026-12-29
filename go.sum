@@ -4,6 +4,8 @@ github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.0 h1:mklaPbT4f/EiDr1Q+zPrEt
 github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.0/go.mod h1:D56Cl9r8M5i3UwAchE+LlLc5hPN3kJtdZNVJn06lSHU=
 github.com/OvyFlash/telegram-bot-api v0.0.0-20260826195316-83c4eada97a1 h1:mqNSQIrF/wfAj4yJfeVWJPXqk+XqMwDYB1zHbVfltj0=
 github.com/OvyFlash/telegram-bot-api v0.0.0-20260826195316-83c4eada97a1/go.mod h1:2nRUdsKyWhvezqW/rBGWEQdcTQeTtnbSNd2dgx76WYA=
+github.com/OvyFlash/telegram-bot-api v0.0.0-20261109145030-db575b9b8ee0 h1:uTq4maEd/1P+MZDusFMoEz0ezd1wxDFHAzD+vGRPuII=
+github.com/OvyFlash/telegram-bot-api v0.0.0-20261109145030-db575b9b8ee0/go.mod h1:2nRUdsKyWhvezqW/rBGWEQdcTQeTtnbSNd2dgx76WYA=
 github.com/PuerkitoBio/goquery v1.11.0 h1:jZ7pwMQXIITcUXNH83LLk+txlaEy6NVOfTuP43xxfqw=
 github.com/PuerkitoBio/goquery v1.11.0/go.mod h1:wQHgxUOU3JGuj3oD/QFfxUdlzW6xPHfqyHre6VMY4DQ=
 github.com/RadhiFadlillah/whatlanggo v0.0.0-20240916001553-aac1f0f737fc h1:6aA31zw7fnfJ/G1ebisIesCDl44slkIVFqk3YTSadd8=
@@ -18,6 +20,8 @@ github.com/anatolykoptev/go-engine v1.55.0 h1:kvlkwiu0T8pWsGQ376nAdjrwXVkJsArCbj
 github.com/anatolykoptev/go-engine v1.55.0/go.mod h1:LtIS1G7VxOKtDmvZpmf3hmL8pRJdwcCcUHnNHYoHiVI=
 github.com/anatolykoptev/go-kit v0.97.24 h1:57LvK0kf02HuUr145UxHZHCUjaUBWkaJFZ9jtiH/+Ok=
 github.com/anatolykoptev/go-kit v0.97.24/go.mod h1:UggcOlHEI7khAi8FUdUM5LwvEyfsEWWbm3J2VuWSDFg=
+github.com/anatolykoptev/go-kit v0.97.29 h1:sbItPeDinOhmP7KbiQJDxA75vft16lV9osCqLCcG5Eo=
+github.com/anatolykoptev/go-kit v0.97.29/go.mod h1:CKc2JKqGa4pWlfKrfkiZIYQSZx6XH1P/GRqaz5Tbc+o=
 github.com/anatolykoptev/go-linkedin v0.4.13 h1:MAG4ptkK4lQ45xZSVQChY6Rd9RiHxEQ+5C4u8FVVg04=
 github.com/anatolykoptev/go-linkedin v0.4.13/go.mod h1:+GVz8ut1z/AKZ7U3ybkt9WG4pqE1oSvYzuV827WRjwk=
 github.com/anatolykoptev/go-mcpserver v0.21.0 h1:1LZ+pFTnjSDFvcb6O6e0SawBevzt/jDEi/3vg6RlN84=
@@ -124,6 +128,8 @@ github.com/jalaali/go-jalaali v0.0.0-20210801064154-80525e88d958 h1:qxLoi6CAcXVz
 github.com/jalaali/go-jalaali v0.0.0-20210801064154-80525e88d958/go.mod h1:Wqfu7mjUHj9WDzSSPI5KfBclTTEnLveRUFr/ujWnTgE=
 github.com/klauspost/compress v1.20.1 h1:T7kKElXUMXrUJ2E9QhQhxFtcK5rPyLdsGZvdbLMPdiQ=
 github.com/klauspost/compress v1.20.1/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
+github.com/klauspost/compress v1.21.0 h1:sGk6j2IOVftytfzKQhHFlCqk29knNsn5S4tp4k0vNGw=
+github.com/klauspost/compress v1.21.0/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/klauspost/cpuid/v2 v2.4.0 h1:S6Hrbc7+ywsr0r+RLapfGBHfyefhCTwEh3A0tV913Dw=
 github.com/klauspost/cpuid/v2 v2.4.0/go.mod h1:19jmZ9mjzoF//ddRSUsv0zfBTJWh3QJh9FNxZTMrGxU=
 github.com/kr/pretty v0.3.1 h1:flRD4NNwYAUpkphVc1HcthR4KEIFJ65n8Mw5qdRn3LE=

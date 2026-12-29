@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/anatolykoptev/go-kit/httputil"
 	"io"
 	"log/slog"
 	"net/http"
@@ -73,8 +74,8 @@ func (c *Client) doRequest(ctx context.Context, baseURL, apiKey string, req *Cha
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			slog.Warn("llm: response body close failed",
-				slog.String("url", baseURL+"/chat/completions"),
-				slog.Any("error", err),
+				slog.String("url", httputil.ForLog(baseURL+"/chat/completions")),
+				slog.Any("error", httputil.RedactErr(err)),
 			)
 		}
 	}()
@@ -252,6 +253,13 @@ func hasNonEmptyFallbackKey(keys []string) bool {
 	return false
 }
 
+// hasNoValidAPIKey reports whether no usable API key exists anywhere on the
+// no-endpoint path: no endpoint chain configured (each endpoint carries its own
+// key), an empty primary apiKey, and no non-empty fallback key.
+func (c *Client) hasNoValidAPIKey() bool {
+	return len(c.endpoints) == 0 && c.apiKey == "" && !hasNonEmptyFallbackKey(c.fallbackKeys)
+}
+
 func (c *Client) executeInner(ctx context.Context, req *ChatRequest) (*ChatResponse, error) {
 	// No-endpoint path guard: when no endpoint chain is configured (each
 	// endpoint carries its own key), the only keys available are c.apiKey and
@@ -261,7 +269,7 @@ func (c *Client) executeInner(ctx context.Context, req *ChatRequest) (*ChatRespo
 	// caller with that opaque auth error. Fail fast with a clear sentinel
 	// instead. The endpoint-chain path is unaffected: each endpoint has its own
 	// ep.Key validated separately.
-	if len(c.endpoints) == 0 && c.apiKey == "" && !hasNonEmptyFallbackKey(c.fallbackKeys) {
+	if c.hasNoValidAPIKey() {
 		return nil, ErrNoValidAPIKey
 	}
 	if len(c.endpoints) > 0 {

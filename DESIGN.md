@@ -26,9 +26,9 @@ Deviations are listed at the end with their reasons. Anything not listed is the 
 
 ## Documents
 
-Both take one path: markdown → `pandoc -t typst` → theme preamble prepended → `typst compile`, at `adapter.go:274`. Both request `Theme: "resume"` at `adapter.go:293`. go-kit ships `report`, `minimal`, `corporate`, `card` and `dark`; go-job registers its own `resume` over go-kit's built-in at `adapter.go:48`, and no other theme is in use.
+Both documents go through the same Markdown reader, the registered `resume` theme and the Typst compiler. The application registers the embedded `resume.typ` in `internal/pdfrender/adapter.go`. Client Markdown always uses the default reader with raw attributes disabled.
 
-`resume.pdf` is a raw-typst header, then `##` sections of `###`/`####` entries with bullets. `cover.pdf` uses the same theme for prose only — no headings, no entries — so most of the theme's rules do not fire on it, by design.
+`resume.pdf` starts with three text fields for the name, headline and contacts. The `resumeheader` block carries one field per line, prefixed by a vertical bar so empty values keep their position. Sections use `##` with `###` and `####` entries followed by bullets. `cover.pdf` uses the same theme for prose.
 
 ## Tokens
 
@@ -44,7 +44,7 @@ Both take one path: markdown → `pandoc -t typst` → theme preamble prepended 
 | Inline / block code | 9.5pt | regular, IBM Plex Mono | `#1e293b` / `#334155` |
 | Table header row | 9pt | bold | inherits |
 
-The name is set by a raw typst block in the **content**, not by the theme. The theme's level-1 rule (19pt) never fires on a resume, because no `#` heading is ever emitted; it carries a comment saying so, since an editor changing 19pt would otherwise watch nothing move.
+The theme draws a single divider under the contact line. Previously saved documents with a divider under the name retain that layout. The adapter recovers only the three text fields from either historical header. A level-one Markdown heading uses a separate 19pt rule.
 
 **An entry heading must be darker than the prose beneath it.** It was not — headings sat at `#334155` against body `#0f172a`, so the darkest mass on the page was running text and the titles a reader scans for receded behind their own bullets. Section labels stay `#334155` deliberately: caps, tracking and a rule already carry them, and a mid-slate label against a near-black entry title is the distinction wanted.
 
@@ -92,13 +92,12 @@ The knob for both is the `v()` closing the level-3 rule, **not** the level-4 blo
 - `##` opens a section. `###` is an entry title, the project or the job. `####` is the entry's one-line subtitle, the gloss of what the thing *is* — a distinct level, not a suffix on the `###` line. Collapsing the two is the failure above.
 - **Keep a `####` subtitle short**, or pandoc wraps it and the tail leaves the heading (**Known gaps**).
 - **No `## Summary` heading.** The opening paragraph is the summary by convention; a label costs about 25pt to say that the first paragraph is the first paragraph.
-- **Every URL is a link** — `#link("mailto:…")[…]` in the header, markdown links on repository URLs. Link text must stay identical to the visible string, so extracted plaintext is byte-unchanged. A resume that argues from repositories and cannot be clicked through wastes its strongest affordance.
+- Use Markdown links for body URLs and keep the visible text identical to the target. Contact text in the header stays literal for extraction.
 - **Emphasis carries the magnitudes, on every page.** Bold the quantified claims and nothing else. A page with no bold runs is a flat field a skimmer slides off; a page where everything is bold is the same field.
 - Inline code uses backticks and renders in Plex Mono. Identifiers only, never emphasis.
 - A table needs its delimiter row (`| --- |`); the header row above it is styled separately.
-- A run-in definition list needs `#set par(hanging-indent: 8pt)` in a raw-typst block before it and `0pt` after — the bold term is the marker, so continuation lines must clear it. Scoped in content, because a hanging indent on ordinary prose reads as a mistake.
-- Set `#set document(title:, author:)`, or browser tabs and preview windows show the filename.
-- The name, tagline and contact line live in the content's raw-typst block. That is why they can drift, and why changing them is a design decision rather than a content edit.
+- Keep any hanging indent for a definition list scoped to the list inside the trusted theme.
+- Set document metadata in the theme when a document title and author are available.
 
 ## Hard constraints
 
@@ -135,7 +134,6 @@ CI pins typst 0.14.2 and fonts-ibm-plex 6.1.1-1; the runtime image pins neither.
 - **A long `####` subtitle is amputated.** The adapter passes no `--wrap`, so pandoc breaks its typst output at 72 columns, and a typst heading ends at end of line — the tail becomes a body paragraph in body colour. Affects every document this service renders. Tracked in #415.
 - **Coverage is keyed by selector, not by rule.** Two rules naming the same selector collapse into one slot and the count guard still balances, so deleting either would red nothing. Tracked in #416.
 - **Wrap tails.** Eight short lines on the fixture, caused by content overshooting a line boundary by a few words rather than by any value here.
-- **The theme's level-1 rule describes nothing that renders.** The header is content, at a size the theme does not control. Closing this means moving the header into the theme, which changes the content contract for every future document.
 
 ## Changing this document
 

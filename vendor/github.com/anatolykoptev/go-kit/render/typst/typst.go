@@ -73,9 +73,19 @@ func (r *TypstRenderer) compiler() func(context.Context, string, typstOutput) ([
 	return compileTypst
 }
 
-// typstDocData is the template context injected into a theme preamble.
+// typstDocData supplies markup for a trusted theme template.
 type typstDocData struct {
-	Title string
+	Title string // Empty when the document has no title.
+}
+
+// typstStringLiteral embeds text as a string expression in Typst markup.
+// The body passes through Pandoc, but the title enters the template directly.
+func typstStringLiteral(s string) string {
+	r := strings.NewReplacer(
+		`\`, `\\`,
+		`"`, `\"`,
+	)
+	return `#"` + r.Replace(s) + `"`
 }
 
 // pageSizeOverride returns a typst snippet that pins page width/height to
@@ -182,7 +192,7 @@ func (r *TypstRenderer) buildTypstSource(
 	override string,
 	omitTitle bool,
 ) (string, error) {
-	body, err := pandocConvert(ctx, content, inputFmt, opts.TOC)
+	body, err := pandocConvert(ctx, content, inputFmt, opts.TOC, opts.RawTypstPassthrough)
 	if err != nil {
 		return "", fmt.Errorf("typst: pandoc %s→typst: %w", inputFmt, err)
 	}
@@ -191,14 +201,20 @@ func (r *TypstRenderer) buildTypstSource(
 	if err != nil {
 		return "", fmt.Errorf("typst: parse preamble template: %w", err)
 	}
+	// Keep {{if .Title}} false when there is no title. Even an empty Typst
+	// string expression would be a non-empty Go string.
+	var data typstDocData
+	if opts.Title != "" {
+		data.Title = typstStringLiteral(opts.Title)
+	}
 	var preambleBuf bytes.Buffer
-	if err := preambleTmpl.Execute(&preambleBuf, typstDocData{Title: opts.Title}); err != nil {
+	if err := preambleTmpl.Execute(&preambleBuf, data); err != nil {
 		return "", fmt.Errorf("typst: render preamble: %w", err)
 	}
 
 	var titleBlock string
-	if opts.Title != "" && !omitTitle {
-		titleBlock = "= " + opts.Title + "\n\n"
+	if data.Title != "" && !omitTitle {
+		titleBlock = "= " + data.Title + "\n\n"
 	}
 
 	return preambleBuf.String() + "\n" + override + titleBlock + body, nil
@@ -214,7 +230,20 @@ type typstOutput struct {
 // pandocConvert runs pandoc to convert content from inputFmt to typst markup.
 // When toc is true, --toc and --toc-depth=3 are appended so pandoc emits a
 // table-of-contents block at the top of the typst output.
-func pandocConvert(ctx context.Context, content, inputFmt string, toc bool) (string, error) {
+//
+// When rawTypstPassthrough is false (the secure default), pandoc's
+// raw_attribute extension is disabled for markdown input (-f
+// markdown-raw_attribute-citations) so that {=typst} raw blocks become inert
+// code spans instead of passing through as executable typst. When true, the
+// extension stays enabled and raw blocks pass through verbatim — this is a
+// code-execution surface and must only be enabled for operator-controlled
+// input (see render.Options.RawTypstPassthrough).
+//
+// The html reader has no raw_attribute extension (confirmed with pandoc
+// 3.1.3: "The extension raw_attribute is not supported for html"), and html
+// <pre><code> blocks produce fenced typst code blocks (displayed, not
+// executed), so there is no passthrough hole to close for html.
+func pandocConvert(ctx context.Context, content, inputFmt string, toc, rawTypstPassthrough bool) (string, error) {
 	// Allowlist inputFmt before passing it to exec.Command. The gosec linter
 	// correctly flags shell-injection risk on user-controlled strings passed
 	// as CLI arguments; restricting to a known-safe set eliminates the risk.
@@ -233,7 +262,18 @@ func pandocConvert(ctx context.Context, content, inputFmt string, toc bool) (str
 	pCtx, cancel := context.WithTimeout(ctx, pandocTimeout)
 	defer cancel()
 
-	args := []string{"-f", inputFmt, "-t", "typst", "--wrap=none"}
+	// Build the -f argument. When raw passthrough is off (the secure default),
+	// disable pandoc's raw_attribute extension for markdown so {=typst} blocks
+	// are escaped rather than passed through as executable typst. The html
+	// reader has no raw_attribute extension, so no guard is needed for it.
+	fromFmt := inputFmt
+	if !rawTypstPassthrough && inputFmt == "markdown" {
+		// Without a bibliography, let Pandoc preserve citation text. Its
+		// newer writers emit bare references that Typst cannot resolve.
+		fromFmt = "markdown-raw_attribute-citations"
+	}
+
+	args := []string{"-f", fromFmt, "-t", "typst", "--wrap=none"}
 	if toc {
 		args = append(args, "--toc", "--toc-depth=3")
 	}
@@ -258,6 +298,13 @@ func pandocConvert(ctx context.Context, content, inputFmt string, toc bool) (str
 	}
 	return sanitizeTypstFromPandoc(strings.Join(filtered, "\n")), nil
 }
+
+// Both the code-span scanner and the remote-image rewrite must consume the
+// full image call, including escaped quotes in paths and descriptions.
+const (
+	pandocImageOpen = `(?:#|(#(?:figure|box)\())image\("`
+	pandocImageArgs = `(?:[^"\\\n]|\\.)+"(?:, alt: "(?:[^"\\\n]|\\.)*")?\)`
+)
 
 // Pandoc/Typst compatibility shims (verified pandoc 3.1.3 / typst 0.14.2 on 2026-04-25):
 //
@@ -295,7 +342,10 @@ var (
 	// in `#figure([#image(...)], caption: [alt])`. Replacing the inner
 	// `#image(...)` with the `[image]` marker keeps the surrounding figure
 	// + caption (so the alt text remains visible to the reader).
-	pandocRemoteImageRe = regexp.MustCompile(`#image\("https?://[^"]+"\)`)
+	// Newer writers use image(...) directly inside a figure or a box.
+	// Preserve the outer call and match quoted arguments including escapes.
+	pandocRemoteImageRe = regexp.MustCompile(pandocImageOpen + `https?://` + pandocImageArgs)
+	pandocImageStartRe  = regexp.MustCompile("^" + pandocImageOpen + pandocImageArgs)
 )
 
 // sanitizeTypstFromPandoc rewrites pandoc-emitted Typst markup that uses
@@ -305,6 +355,57 @@ var (
 // typst 0.14.2 on 2026-04-25. See the comment block above the regex
 // declarations for the full rule table.
 func sanitizeTypstFromPandoc(in string) string {
+	hasBibliography := strings.Contains(in, "#bibliography(")
+	if !strings.Contains(in, "`") {
+		return sanitizeTypstMarkup(in, hasBibliography)
+	}
+
+	// Pandoc emits inline code and fenced examples as Typst raw text. Only
+	// an equally long backtick run closes a span. Keep the delimiters beside
+	// the markup so a mid-line directive cannot become a whole-line match.
+	var out strings.Builder
+	start, width := 0, 0
+	for i := 0; i < len(in); {
+		if width == 0 && in[i] == '\\' {
+			i += 2 // An escaped backtick in prose does not open a span.
+			continue
+		}
+		// A backtick in an alt string is data, even for a local image.
+		// Leave the call in the markup for the remote-image rule below.
+		if width == 0 && in[i] == '#' {
+			if loc := pandocImageStartRe.FindStringIndex(in[i:]); loc != nil {
+				i += loc[1]
+				continue
+			}
+		}
+		if in[i] != '`' {
+			i++
+			continue
+		}
+		end := i + 1
+		for end < len(in) && in[end] == '`' {
+			end++
+		}
+		n := end - i
+		switch {
+		case width == 0 && n != 2:
+			out.WriteString(sanitizeTypstMarkup(in[start:end], hasBibliography))
+			start, width = end, n
+		case width == n:
+			out.WriteString(in[start:i])
+			start, width = i, 0
+		}
+		i = end
+	}
+	if width == 0 {
+		out.WriteString(sanitizeTypstMarkup(in[start:], hasBibliography))
+	} else {
+		out.WriteString(in[start:])
+	}
+	return out.String()
+}
+
+func sanitizeTypstMarkup(in string, hasBibliography bool) string {
 	// Rule 1: horizontal rule directive → typst line primitive.
 	out := pandocHorizontalRuleRe.ReplaceAllString(in, "#line(length: 100%)")
 
@@ -328,7 +429,7 @@ func sanitizeTypstFromPandoc(in string) string {
 	// this matches what pandoc emits for the same source when --citeproc is
 	// disabled, and renders cleanly in stock typst. The `\@` escape is
 	// required because bare `@name` is parsed as a label reference.
-	if !strings.Contains(out, "#bibliography(") {
+	if !hasBibliography {
 		out = pandocCiteLabelRe.ReplaceAllString(out, `[\@$1]`)
 	}
 
@@ -337,7 +438,7 @@ func sanitizeTypstFromPandoc(in string) string {
 	// with the literal text marker `[image]` so any surrounding figure block
 	// + caption keeps rendering — the caption usually carries the alt text,
 	// preserving most of the author's intent.
-	out = pandocRemoteImageRe.ReplaceAllString(out, "[image]")
+	out = pandocRemoteImageRe.ReplaceAllString(out, "${1}[image]")
 
 	return out
 }

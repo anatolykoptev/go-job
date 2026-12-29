@@ -58,6 +58,11 @@ type Cache struct {
 	flight group
 	l2     L2 // optional L2 store; nil = L1-only
 	done   chan struct{}
+
+	// metricsUnregister removes the Prometheus collectors registered by
+	// registerCacheMetrics from their Registerer; called by Close. nil when
+	// cfg.Metrics is nil. Holds no strong reference to the Cache.
+	metricsUnregister func()
 }
 
 // New creates a new Cache. If cfg.RedisURL is empty, L2 is disabled.
@@ -107,14 +112,23 @@ func New(cfg Config) *Cache {
 	//
 	// Registered BEFORE the cleanup goroutine + finalizer are started so that
 	// a panic during registration (e.g. duplicate metric name on a shared
-	// Registerer) cannot leak the cleanup goroutine: registerCacheMetrics
-	// builds CounterFunc/GaugeFunc closures that capture c, which keeps c
-	// reachable via the Registerer and defeats the runtime finalizer — so a
-	// goroutine started before a registration panic would never be reclaimed
-	// (neither Close nor the finalizer can run). Starting the goroutine only
-	// after registration succeeds makes construction panic-safe.
+	// Registerer) cannot leak the cleanup goroutine: a goroutine started
+	// before a registration panic would never be reclaimed (the second
+	// *Cache is never returned to the caller, so neither Close nor the
+	// finalizer can run). Starting the goroutine only after registration
+	// succeeds makes construction panic-safe.
+	//
+	// The metric closures hold a WEAK reference to c (see
+	// registerCacheMetrics), so the Registerer does not pin the Cache and the
+	// finalizer below can still fire for caches dropped without Close().
+	// Close() calls the returned unregister func to remove the collectors
+	// from the Registerer, freeing the WithMetrics name for reuse.
+	//
+	// The weak pointer is created once here and shared between the metric
+	// closures and the cleanup goroutine below.
+	wp := weak.Make(c)
 	if cfg.Metrics != nil {
-		registerCacheMetrics(c, cfg.Metrics)
+		c.metricsUnregister = registerCacheMetrics(wp, cfg.Metrics)
 	}
 
 	// Launch the background cleanup goroutine. The goroutine holds only
@@ -124,7 +138,6 @@ func New(cfg Config) *Cache {
 	// called, breaking the reference cycle that would otherwise keep the
 	// Cache (and its goroutine) alive forever.
 	done := c.done
-	wp := weak.Make(c)
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
@@ -179,17 +192,34 @@ func (c *Cache) Clear() int {
 	return n
 }
 
-// Close stops the background cleanup goroutine and closes L2 if set.
-// Callers MUST call Close when finished with the Cache to stop the
-// background cleanup goroutine; otherwise it leaks for the Cache's
-// lifetime. As a safety net, New registers a runtime finalizer that
-// calls Close when the Cache is garbage-collected, but explicit Close
-// is strongly preferred — finalizers are not guaranteed to run promptly.
+// Close stops the background cleanup goroutine, unregisters this Cache's
+// Prometheus metrics (when enabled) and closes L2 if set. Callers MUST call
+// Close when finished with the Cache to stop the background cleanup goroutine;
+// otherwise it leaks for the Cache's lifetime. As a safety net, New registers
+// a runtime finalizer that calls Close when the Cache is garbage-collected,
+// but explicit Close is strongly preferred — finalizers are not guaranteed
+// to run promptly.
+//
+// Unregistering the metrics here frees the WithMetrics name on the Registerer
+// for reuse by a later Cache. Because the metric closures hold only a weak
+// reference to the Cache, the Registerer never pins it and the finalizer can
+// fire even for caches that were never Closed. Unregister is idempotent, so
+// a second explicit Close stays harmless; the first Close clears the
+// finalizer, so it never fires after one.
 //
 //go:noinline
 func (c *Cache) Close() {
 	// Clear the finalizer first so a GC-triggered Close cannot double-close.
 	runtime.SetFinalizer(c, nil)
+
+	// Unregister the Prometheus collectors BEFORE closing done: the cleanup
+	// goroutine exits as soon as done closes, so unregistering first
+	// guarantees the series are gone from the Registerer by the time the
+	// goroutine is gone. No-op when metrics are off; idempotent, so a double
+	// Close is harmless.
+	if c.metricsUnregister != nil {
+		c.metricsUnregister()
+	}
 
 	select {
 	case <-c.done:

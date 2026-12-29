@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/anatolykoptev/go-kit/httputil"
 	"io"
 	"log/slog"
 	"net/http"
@@ -179,7 +180,7 @@ func (v *VoyageRerankClient) RerankWithResult(ctx context.Context, query string,
 			v.logger.Warn("voyage rerank failed",
 				slog.String("model", model),
 				slog.Int("docs", len(docs)),
-				slog.Any("err", err),
+				slog.Any("err", httputil.RedactErr(err)),
 			)
 		}
 		return v.degraded(docs, model, err)
@@ -241,8 +242,8 @@ func (v *VoyageRerankClient) doRequest(ctx context.Context, bodyBytes []byte) (*
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			slog.Warn("voyage: response body close failed",
-				slog.String("url", voyageRerankEndpoint),
-				slog.Any("error", err),
+				slog.String("url", httputil.ForLog(voyageRerankEndpoint)),
+				slog.Any("error", httputil.RedactErr(err)),
 			)
 		}
 	}()

@@ -95,7 +95,8 @@ func (c *Cache) InvalidateByTag(ctx context.Context, tag string) int {
 	if c.l2 != nil {
 		for _, key := range snapshot {
 			if err := c.l2.Del(ctx, key); err != nil {
-				slog.Debug("cache: L2 tag invalidate failed", slog.Any("error", err))
+				c.l2errors.Add(1)
+				slog.Warn("cache: L2 tag invalidate failed", slog.Any("error", err))
 			}
 		}
 	}
