@@ -255,6 +255,18 @@ const (
 	// board-fetch failed" visible on the flat metrics endpoint and in Prometheus.
 	MetricATSFetchErrors = "ats_fetch_errors_total"
 
+	// MetricHimalayasUnrecognisedSalaryPeriod is the labelled counter
+	// gojob_himalayas_unrecognised_salary_period_total{recognised}.
+	// Bumped once per himalayas job row whose salaryPeriod is not recognised;
+	// any salary values on that row fail closed to 0. The label is fixed to
+	// recognised="false": the period text is a free string from an external API
+	// and must never become a metric label.
+	MetricHimalayasUnrecognisedSalaryPeriod = "himalayas_unrecognised_salary_period_total"
+
+	// himalayasUnrecognisedSalaryPeriodSeries is the one series key shared by the
+	// increment, the startup zero baseline and the flat-text pre-touch.
+	himalayasUnrecognisedSalaryPeriodSeries = MetricHimalayasUnrecognisedSalaryPeriod + "{recognised=false}"
+
 	// MetricStructuredPrecedence is the labelled counter
 	// gojob_structured_precedence_total{source,outcome}.
 	// Bumped by jobs.StructuredMatcher.Match for every LLM-emitted job record
@@ -449,7 +461,7 @@ const (
 	// MetricHuntSourceOutcome is the labelled counter
 	// gojob_hunt_source_outcome_total{kind,source,outcome}.
 	// Emitted once per source per cycle from the scheduled fan-outs.
-	// outcome ∈ {ok, empty, fetch_error, parse_error} — bounded enum.
+	// outcome ∈ {ok, empty, fetch_error, parse_error, panic} — bounded enum.
 	//
 	// Complements freshness: separates "fetched fine, genuinely empty" from
 	// "fetch failed" from "fetch succeeded, decode failed" — the distinction
@@ -654,14 +666,34 @@ const (
 	sourceOutcomeEmpty      = "empty"
 	sourceOutcomeFetchError = "fetch_error"
 	sourceOutcomeParseError = "parse_error"
+
+	// SourceOutcomePanic labels a source whose fetch/parse function panicked
+	// (contained by the per-source guard in jobs.callSourceGuarded, #378). It
+	// is exported so the jobs fan-out loops bump outcome=panic without
+	// repeating the literal.
+	SourceOutcomePanic = "panic"
 )
 
-// validHuntSourceOutcomes bounds the outcome label for
-// hunt_source_outcome_total. Unrecognised values are rejected.
-var validHuntSourceOutcomes = map[string]bool{
-	sourceOutcomeOk: true, sourceOutcomeEmpty: true,
-	sourceOutcomeFetchError: true, sourceOutcomeParseError: true,
+// huntSourceOutcomes is the SINGLE source of truth for the bounded outcome
+// label set of hunt_source_outcome_total: validHuntSourceOutcomes (the
+// cardinality guard) and both pre-touch loops (FormatMetrics and
+// warmAlertBoundedMetrics) are derived from it, so a new outcome is added in
+// exactly one place.
+var huntSourceOutcomes = []string{
+	sourceOutcomeOk, sourceOutcomeEmpty, sourceOutcomeFetchError,
+	sourceOutcomeParseError, SourceOutcomePanic,
 }
+
+// validHuntSourceOutcomes bounds the outcome label for
+// hunt_source_outcome_total. Unrecognised values are rejected. Derived from
+// huntSourceOutcomes — never hand-maintained.
+var validHuntSourceOutcomes = func() map[string]bool {
+	m := make(map[string]bool, len(huntSourceOutcomes))
+	for _, oc := range huntSourceOutcomes {
+		m[oc] = true
+	}
+	return m
+}()
 
 // validHuntSourceKinds bounds the kind label for the hunt source metrics.
 // Distinct from validHuntKinds (which is for hunt_ingest_total and includes
@@ -818,6 +850,9 @@ func FormatMetrics() string {
 	for _, p := range []string{DiscoveryPlatformGreenhouse, DiscoveryPlatformLever, DiscoveryPlatformAshby} {
 		keys = append(keys, MetricHuntDiscoveryURLs+"{platform="+p+"}")
 	}
+	// Himalayas salary-period failures pre-touched so a rate()-floor alert sees 0
+	// before the first unrecognised period. The label is a fixed boolean string.
+	keys = append(keys, himalayasUnrecognisedSalaryPeriodSeries)
 	// ATS fetch-error counters pre-touched so rate()-floor alerts see 0 before the
 	// first board-fetch error — same pattern as discovery URL pre-touch above.
 	// 3 platforms × 4 reasons = 12 series (bounded, safe cardinality).
@@ -926,7 +961,7 @@ func FormatMetrics() string {
 	for kind, sources := range registeredHuntSources {
 		for _, src := range sources {
 			keys = append(keys, MetricHuntSourceLastSuccess+"{kind="+kind+",source="+src+"}")
-			for _, oc := range []string{sourceOutcomeOk, sourceOutcomeEmpty, sourceOutcomeFetchError, sourceOutcomeParseError} {
+			for _, oc := range huntSourceOutcomes {
 				keys = append(keys, MetricHuntSourceOutcome+"{kind="+kind+",source="+src+",outcome="+oc+"}")
 			}
 		}
@@ -1282,7 +1317,7 @@ func warmAlertBoundedMetrics() {
 	for kind, sources := range registeredHuntSources {
 		for _, src := range sources {
 			reg.Gauge(MetricHuntSourceLastSuccess + "{kind=" + kind + ",source=" + src + "}").Set(0)
-			for _, oc := range []string{sourceOutcomeOk, sourceOutcomeEmpty, sourceOutcomeFetchError, sourceOutcomeParseError} {
+			for _, oc := range huntSourceOutcomes {
 				reg.Add(MetricHuntSourceOutcome+"{kind="+kind+",source="+src+",outcome="+oc+"}", 0)
 			}
 		}
@@ -1336,6 +1371,18 @@ func warmAlertBoundedMetrics() {
 	for result := range validHuntScoreLLMResults {
 		reg.Add(MetricHuntScoreLLM+"{result="+result+"}", 0)
 	}
+	// Pre-register hunt_posted_at_total{platform,present} for every discovery
+	// platform: without a present="false" series at 0, the first batch of
+	// jobs without posted_at after a restart arrives as the series' first
+	// sample, and increase() (GojobHuntPostedAtMissing) never sees the 0->N step.
+	for p := range validDiscoveryPlatforms {
+		for _, present := range []string{"true", "false"} {
+			reg.Add(MetricHuntPostedAt+"{platform="+p+",present="+present+"}", 0)
+		}
+	}
+	// Pre-register the fixed-label himalayas salary-period failure series so the
+	// first unrecognised period after a restart is visible to increase()-based alerts.
+	reg.Add(himalayasUnrecognisedSalaryPeriodSeries, 0)
 	// ESC-2: pre-register the three scoring-degradation gauges at 0 so
 	// equality-based alerts (gojob_hunt_scoring_degraded == 1) have a series
 	// to evaluate before the first real event. SetHuntScoringDegraded
@@ -1532,6 +1579,15 @@ func IncrATSFetchErrors(platform, reason string) {
 		return
 	}
 	reg.Incr(MetricATSFetchErrors + "{platform=" + platform + ",reason=" + reason + "}")
+}
+
+// IncrHimalayasUnrecognisedSalaryPeriod bumps
+// gojob_himalayas_unrecognised_salary_period_total{recognised=false} once per
+// affected job row. The label is fixed here rather than caller-supplied so the
+// free-text API period can never reach Prometheus cardinality; the period text
+// belongs only in the per-response warning log.
+func IncrHimalayasUnrecognisedSalaryPeriod() {
+	reg.Incr(himalayasUnrecognisedSalaryPeriodSeries)
 }
 
 // validStructuredPrecedenceSources bounds the source label for

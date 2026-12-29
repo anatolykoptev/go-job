@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	linkedin "github.com/anatolykoptev/go-linkedin"
 	"github.com/anatolykoptev/go-kit/breaker"
 	"github.com/anatolykoptev/go-kit/ratelimit"
+	linkedin "github.com/anatolykoptev/go-linkedin"
 	stealth "github.com/anatolykoptev/go-stealth"
 	"github.com/anatolykoptev/go_job/internal/engine"
 
@@ -80,8 +80,8 @@ var jobTypeMap = map[string]string{
 
 // remoteMap maps remote/onsite to LinkedIn workplace type codes.
 var remoteMap = map[string]string{
-	"onsite": "1",
-	"hybrid": "2",
+	"onsite":      "1",
+	"hybrid":      "2",
 	jobTypeRemote: "3",
 }
 
@@ -127,11 +127,11 @@ type LinkedInJob struct {
 	// jobDetailToFields from a go-linkedin JobDetail returned by VoyagerJobDetail.
 	// All omitempty so the guest list path (which does not set them) serializes
 	// the same as before.
-	ApplicantCount int                 `json:"applicant_count,omitempty"`
-	SeniorityLevel string              `json:"seniority_level,omitempty"`
-	JobFunction    string              `json:"job_function,omitempty"`
-	EmploymentType string              `json:"employment_type,omitempty"`
-	HiringTeam     []HiringTeamMember  `json:"hiring_team,omitempty"`
+	ApplicantCount int                `json:"applicant_count,omitempty"`
+	SeniorityLevel string             `json:"seniority_level,omitempty"`
+	JobFunction    string             `json:"job_function,omitempty"`
+	EmploymentType string             `json:"employment_type,omitempty"`
+	HiringTeam     []HiringTeamMember `json:"hiring_team,omitempty"`
 }
 
 // HiringTeamMember is a single recruiter/hiring-contact listed on a LinkedIn
@@ -170,11 +170,11 @@ func jobDetailToFields(d *linkedin.JobDetail) jobDetailFields {
 		return jobDetailFields{}
 	}
 	f := jobDetailFields{
-		EasyApply:       d.EasyApply,
-		ApplicantCount:  d.ApplicantCount,
-		SeniorityLevel:  d.SeniorityLevel,
-		JobFunction:     d.JobFunction,
-		EmploymentType:  d.EmploymentType,
+		EasyApply:      d.EasyApply,
+		ApplicantCount: d.ApplicantCount,
+		SeniorityLevel: d.SeniorityLevel,
+		JobFunction:    d.JobFunction,
+		EmploymentType: d.EmploymentType,
 	}
 	if d.EasyApply {
 		f.ApplyMethod = applyMethodEasyApply
@@ -262,7 +262,7 @@ var linkedInGeoIDs = map[string]string{
 	"sydney":         "104769905",
 	"bangalore":      "105214831",
 	"tel aviv":       "101822562",
-	jobTypeRemote:         "91000001",
+	jobTypeRemote:    "91000001",
 }
 
 // SearchLinkedInJobs queries the LinkedIn Guest API and returns parsed job cards.
@@ -390,7 +390,9 @@ var linkedInTierBFetch linkedInTierFunc = linkedInTierBRender
 // can distinguish 429-throttle-everywhere from hard-block from network-down.
 // On total failure the returned error wraps errLinkedInCascadeExhausted and is
 // enriched with the LAST tier's classified kind + status for downstream
-// alerting (issue #291).
+// alerting (issue #291). When at least one tier was a genuine upstream refusal
+// (403/999/401, 429, or challenge), it also wraps ErrBlocked; transport and
+// 5xx-only exhaustion does not.
 func linkedInRequest(ctx context.Context, targetURL string) ([]byte, error) {
 	if !linkedinBreaker.Allow() {
 		return nil, fmt.Errorf("linkedin breaker open: %w", breaker.ErrOpen)
@@ -429,6 +431,7 @@ func linkedInRequest(ctx context.Context, targetURL string) ([]byte, error) {
 		return tierResult{tier: tier, status: status, kind: kind, err: err}, ok
 	}
 	var last tierResult
+	refused := false
 
 	// Tier A: FetchProxyBody (direct Chrome-TLS → proxy → ox-browser).
 	status, body, ferr := linkedInTierAFetch(ctx, targetURL, headers)
@@ -437,6 +440,7 @@ func linkedInRequest(ctx context.Context, targetURL string) ([]byte, error) {
 		return body, nil
 	} else {
 		last = r
+		refused = refused || isLinkedInRefusal(r.status, r.kind)
 		slog.Warn("linkedin cascade: escalating from tier",
 			slog.String("tier", r.tier),
 			slog.Int("status", r.status),
@@ -452,6 +456,7 @@ func linkedInRequest(ctx context.Context, targetURL string) ([]byte, error) {
 		return body, nil
 	} else {
 		last = r
+		refused = refused || isLinkedInRefusal(r.status, r.kind)
 		slog.Warn("linkedin cascade: escalating from tier",
 			slog.String("tier", r.tier),
 			slog.Int("status", r.status),
@@ -461,8 +466,12 @@ func linkedInRequest(ctx context.Context, targetURL string) ([]byte, error) {
 	}
 
 	linkedinBreaker.Record(false)
-	return nil, fmt.Errorf("linkedin cascade exhausted (last tier=%s status=%d kind=%s): %w",
+	exhaustedErr := fmt.Errorf("linkedin cascade exhausted (last tier=%s status=%d kind=%s): %w",
 		last.tier, last.status, last.kind, errLinkedInCascadeExhausted)
+	if refused {
+		return nil, blockedError{err: exhaustedErr}
+	}
+	return nil, exhaustedErr
 }
 
 // linkedInTierAProxy is the Tier-A fetch: engine.FetchProxyBody routes through

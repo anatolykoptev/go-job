@@ -3,9 +3,10 @@
 // Two implementations ship:
 //   - HMACAuth — single-user HMAC cookie (ported from go-nerv/internal/admin/auth.go).
 //     Ships in foundations; use for single-operator setups.
-//   - BcryptTOTPAuth — multi-user bcrypt + TOTP + Redis login RL (ported from
-//     oxpulse-admin). Stubbed behind the same Authenticator interface; wire in
-//     Phase 2 when a second editor is needed.
+//   - BcryptTOTPAuth — multi-user bcrypt accounts (AccountStore, PgxAccountStore)
+//     with optional TOTP second factor and an optional pluggable RateLimiter
+//     (e.g. NewMemoryLimiter in-process, or a Redis limiter). Implements the same
+//     Authenticator interface; SeedAccount bootstraps the first operator.
 //
 // # Session cookie format (v2)
 //
@@ -50,6 +51,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anatolykoptev/go-panel/i18n"
 	"github.com/anatolykoptev/go-panel/shell"
 )
 
@@ -228,7 +230,7 @@ func (a *HMACAuth) LoginHandler() http.Handler {
 				return
 			}
 			w.WriteHeader(http.StatusUnauthorized)
-			a.renderLogin(r.Context(), w, "Invalid username or password")
+			a.renderLogin(r.Context(), w, i18n.From(r.Context()).ErrInvalidUsernameOrPassword)
 			return
 		}
 		if a.Verified(r) {
@@ -289,7 +291,7 @@ func (a *HMACAuth) renderLogin(ctx context.Context, w http.ResponseWriter, errMs
 	// Default: the pm7 design-system login page. Keeping it in the framework
 	// means every consumer gets a styled, standards-consistent login without
 	// wiring LoginTempl. Override via cfg.LoginTempl for a custom page.
-	if err := shell.LoginPage(a.basePath, shell.LoginIdentifier{Label: "Username", Name: "username", Type: "text", Autocomplete: "username"}, errMsg, a.cfg.LoginLinks).Render(ctx, w); err != nil {
+	if err := shell.LoginPage(a.basePath, shell.LoginIdentifier{Label: i18n.From(ctx).LoginUser, Name: "username", Type: "text", Autocomplete: "username"}, errMsg, a.cfg.LoginLinks).Render(ctx, w); err != nil {
 		slog.Error("auth: failed to render login page", "err", err)
 	}
 }

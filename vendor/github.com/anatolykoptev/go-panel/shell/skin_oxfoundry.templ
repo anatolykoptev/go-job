@@ -1,0 +1,252 @@
+package shell
+
+// OxFoundry skin. Everything here is emitted only when ChromeState resolves to
+// SkinOxfoundry, and every rule is scoped under :root[data-skin=oxfoundry], so
+// a panel that never opts in serves the same bytes as before skins existed.
+// The token blocks are format-sensitive: resource/skin_oxfoundry_test.go parses them.
+
+// oxfoundryTokens carries the light and dark token sets. :root[data-skin=oxfoundry]
+// is the light rendition and also the base of dark; :root.dark[data-skin=oxfoundry]
+// re-values what differs.
+templ oxfoundryTokens() {
+	<style>
+		:root[data-skin=oxfoundry]{
+			--bg-deep:#f2f4f7;
+			--bg-base:#f2f4f7;
+			--bg-raised:#ffffff;
+			--bg-elevated:#e9edf2;
+			--bg-surface:var(--bg-raised);
+			--border:#e4e7eb;
+			--border-subtle:#edf0f3;
+			--border-control:#59626e;
+			--track:#e8ebef;
+			--text-primary:#111418;
+			--text-secondary:#2b3139;
+			--text-muted:#59626e;
+			--text-label:var(--text-muted);
+			--text-faint:#7d8794;
+			--accent:#0b5fd3;
+			--accent-text:var(--accent);
+			--accent-soft:#e6effc;
+			--positive:#1c7a4a;--positive-bg:#edf7f1;--positive-signal:#1c7a4a;
+			--warning:#7a4a00;--warning-bg:#fcf3df;--warning-signal:#7a4a00;
+			--negative:#c0282d;--negative-bg:#fceeef;--negative-signal:#c0282d;
+			--info:var(--accent);--info-bg:var(--accent-soft);--info-signal:var(--accent);
+			--special:#6b4ea2;--special-bg:#f2edf9;--special-signal:#6b4ea2;
+			--neutral:var(--text-muted);--neutral-bg:#edf0f3;--neutral-signal:var(--text-faint);
+			--night:#16233a;
+			--on-night:#ffffff;
+			--on-night-2:#b8c4d8;
+			--on-btn-primary:#ffffff;
+			--font-sans:'Inter Variable',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+			--font-mono:var(--font-sans);
+			--font-code:ui-monospace,'SF Mono','JetBrains Mono',Menlo,monospace;
+			--font-display:var(--font-sans);
+			--radius:.625rem;
+			--radius-lg:.875rem;
+			--shadow-tile:none;
+			--shadow-pop:none;
+			--accent-glow:rgba(11,95,211,.08);
+			--btn-primary-bg:var(--accent);
+			--btn-primary-hover:#084aab;
+			--btn-danger-bg:#c0282d;
+			--btn-danger-hover:#9f2025;
+			--overlay-bg:rgba(17,20,24,.4);
+			--pm7-primary:var(--accent);
+			--pm7-primary-hover:#084aab;
+			--pm7-primary-active:#073f8e;
+			--pm7-primary-foreground:#ffffff;
+			--pm7-background:#f2f4f7;
+			--pm7-foreground:#111418;
+			--pm7-muted:#ffffff;
+			--pm7-muted-foreground:#59626e;
+			--pm7-border:#e4e7eb;
+			--pm7-border-hover:#c9d0d8;
+			--pm7-success:#1c7a4a;
+			--pm7-warning:#7a4a00;
+			--pm7-error:#c0282d;
+			--pm7-ring-offset:#ffffff;
+			--pm7-input:#ffffff;
+			--pm7-card-footer-bg:#f2f4f7;
+			--pm7-sidebar-bg:#f2f4f7;
+			--pm7-sidebar-item-hover:#ffffff;
+			--pm7-footer-bg:#f2f4f7;
+			--pm7-tooltip-bg:#111418;
+			--pm7-tooltip-color:#ffffff;
+			--pm7-success-light:#edf7f1;
+			--pm7-success-dark:#1c7a4a;
+			--pm7-warning-light:#fcf3df;
+			--pm7-warning-dark:#7a4a00;
+			--pm7-info-light:var(--accent-soft);
+			--pm7-info-dark:var(--accent);
+			--pm7-theme-switch-thumb-bg-light:#ffd43b;
+			--pm7-theme-switch-thumb-bg-dark:#59626e;
+			--pm7-theme-switch-sun-color:#ffb800;
+			--pm7-theme-switch-moon-color:#2b3139;
+			--pm7-focus-shadow:0 0 0 3px rgb(11 95 211 / 0.2);
+		}
+		:root.dark[data-skin=oxfoundry]{
+			--bg-deep:#111418;
+			--bg-base:#111418;
+			--bg-raised:#191c20;
+			--bg-elevated:#20242a;
+			--border:#282c30;
+			--border-subtle:#22262b;
+			--border-control:#6b7280;
+			--track:#282c30;
+			--text-primary:#e9ecef;
+			--text-secondary:#b8bbbe;
+			--text-muted:#9b9fa3;
+			--text-faint:#6b7280;
+			--accent:#5b9bf0;
+			--accent-soft:#1b2c47;
+			--positive:#63c795;--positive-bg:#132b20;--positive-signal:#63c795;
+			--warning:#e8b04f;--warning-bg:#332711;--warning-signal:#e8b04f;
+			--negative:#f27d80;--negative-bg:#3a2024;--negative-signal:#f27d80;
+			--special:#c8b3f0;--special-bg:#2d233d;--special-signal:#c8b3f0;
+			--neutral:var(--text-secondary);--neutral-bg:#282c30;--neutral-signal:var(--text-faint);
+			--night:#e9ecef;
+			--on-night:#111418;
+			--on-night-2:#2b3139;
+			--on-btn-primary:#111418;
+			--btn-primary-hover:#78b0f4;
+			--overlay-bg:rgba(0,0,0,.6);
+			--pm7-primary-hover:#78b0f4;
+			--pm7-primary-active:#93c1f6;
+			--pm7-primary-foreground:#111418;
+			--pm7-background:#111418;
+			--pm7-foreground:#e9ecef;
+			--pm7-muted:#191c20;
+			--pm7-muted-foreground:#9b9fa3;
+			--pm7-border:#282c30;
+			--pm7-border-hover:#3a4046;
+			--pm7-success:#63c795;
+			--pm7-warning:#e8b04f;
+			--pm7-error:#f27d80;
+			--pm7-ring-offset:#111418;
+			--pm7-input:#191c20;
+			--pm7-card-footer-bg:#191c20;
+			--pm7-sidebar-bg:#111418;
+			--pm7-sidebar-item-hover:#191c20;
+			--pm7-footer-bg:#111418;
+			--pm7-footer-text:#e9ecef;
+			--pm7-tooltip-bg:#20242a;
+			--pm7-success-light:#132b20;
+			--pm7-success-dark:#63c795;
+			--pm7-warning-light:#332711;
+			--pm7-warning-dark:#e8b04f;
+			--pm7-theme-switch-thumb-bg-dark:#9b9fa3;
+			--pm7-theme-switch-moon-color:#5b9bf0;
+			--pm7-focus-shadow:0 0 0 3px rgb(91 155 240 / 0.3);
+		}
+	</style>
+}
+
+// oxfoundryChrome is the structural skin for the full admin layout.
+templ oxfoundryChrome() {
+	<style>
+		:root[data-skin=oxfoundry] ::selection{background:var(--accent-soft);color:var(--accent-text)}
+		:root[data-skin=oxfoundry] body{-webkit-font-smoothing:antialiased}
+		:root[data-skin=oxfoundry] #content{padding:2rem 2.5rem 3rem}
+		:root[data-skin=oxfoundry] .sidebar{background:transparent;border-right:1px solid var(--border);padding:0 .75rem}
+		:root[data-skin=oxfoundry] .sidebar.collapsed{padding:0 .25rem}
+		:root[data-skin=oxfoundry] .sidebar-header{padding:1.25rem .5rem 1rem}
+		:root[data-skin=oxfoundry] .sidebar-header h1{font-family:var(--font-display);font-size:1.125rem;font-weight:600;letter-spacing:-.015em;color:var(--text-primary)}
+		:root[data-skin=oxfoundry] .sidebar-group{margin-top:1rem}
+		:root[data-skin=oxfoundry] .sidebar-group-label{padding:1rem .75rem .25rem}
+		:root[data-skin=oxfoundry] .sidebar-item{padding:.5rem .75rem;margin-bottom:.125rem;border-left:0;border-radius:8px;font-size:.875rem;font-weight:500;color:var(--text-secondary)}
+		:root[data-skin=oxfoundry] .sidebar.collapsed .sidebar-item{padding-left:0;padding-right:0}
+		:root[data-skin=oxfoundry] .sidebar-item:hover{color:var(--text-primary);background:var(--accent-glow)}
+		:root[data-skin=oxfoundry] .sidebar-item.active{background:var(--accent-soft);color:var(--accent-text);border-radius:8px;font-weight:500;box-shadow:none}
+		:root[data-skin=oxfoundry] .sidebar-item.active .sidebar-icon{color:var(--accent)}
+		:root[data-skin=oxfoundry] .sidebar a.pm7-sidebar-item--active{background-color:var(--accent-soft)!important;color:var(--accent-text)!important;border-radius:8px;font-weight:500}
+		:root[data-skin=oxfoundry] .sidebar-count{padding:0;border:0;background:transparent;font-family:var(--font-sans);font-size:.8125rem;font-weight:500;color:var(--text-muted)}
+		:root[data-skin=oxfoundry] .sidebar-bottom{border-top:1px solid var(--border)}
+		:root[data-skin=oxfoundry] .sidebar-profile{padding:.5rem .75rem .25rem}
+		:root[data-skin=oxfoundry] .sidebar-profile-avatar{font-family:var(--font-sans);font-weight:600;text-transform:none}
+		:root[data-skin=oxfoundry] .sidebar-tooltip{box-shadow:var(--shadow-pop)}
+		:root[data-skin=oxfoundry] .pm7-card,:root[data-skin=oxfoundry] .stat-card,:root[data-skin=oxfoundry] .kpi-strip,:root[data-skin=oxfoundry] .crm-table,:root[data-skin=oxfoundry] .occ-board,:root[data-skin=oxfoundry] .occ-pos ul,:root[data-skin=oxfoundry] .fit-card,:root[data-skin=oxfoundry] .market-card,:root[data-skin=oxfoundry] .undo-toast{background:var(--bg-raised);border:0;border-radius:var(--radius-lg);box-shadow:none}
+		:root[data-skin=oxfoundry] .stat-card{padding:1.5rem}
+		:root[data-skin=oxfoundry] a.stat-card-link:hover{background:var(--bg-elevated);box-shadow:0 0 0 1px var(--accent)}
+		:root[data-skin=oxfoundry] a.stat-card-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+		:root[data-skin=oxfoundry] .detail-section .crm-table,:root[data-skin=oxfoundry] .pm7-card .crm-table{background:transparent;border-radius:0;box-shadow:none}
+		:root[data-skin=oxfoundry] .crm-table thead th{padding:.75rem 1rem;background:transparent;border-bottom:1px solid var(--border)}
+		:root[data-skin=oxfoundry] .crm-table thead th:first-child{padding-left:1.5rem}
+		:root[data-skin=oxfoundry] .crm-table td{padding:.75rem 1rem}
+		:root[data-skin=oxfoundry] .crm-table td:first-child{padding-left:1.5rem}
+		:root[data-skin=oxfoundry] .detail-section .crm-table td:first-child,:root[data-skin=oxfoundry] .detail-section .crm-table thead th:first-child,:root[data-skin=oxfoundry] .pm7-card .crm-table td:first-child,:root[data-skin=oxfoundry] .pm7-card .crm-table thead th:first-child{padding-left:0}
+		:root[data-skin=oxfoundry] .detail-section .crm-table thead th,:root[data-skin=oxfoundry] .pm7-card .crm-table thead th{background:transparent}
+		:root[data-skin=oxfoundry] .crm-table tbody tr:hover>td{background:var(--bg-elevated)}
+		:root[data-skin=oxfoundry] .crm-table--static tbody tr:hover>td{background:transparent}
+		:root[data-skin=oxfoundry] .crm-table tbody tr.row-deleted,:root[data-skin=oxfoundry] .crm-table tbody tr.row-deleted:hover>td{background:var(--bg-elevated)}
+		:root[data-skin=oxfoundry] .page-header h2{font-family:var(--font-display);font-size:1.75rem;line-height:1.15;font-weight:600;letter-spacing:-.015em}
+		:root[data-skin=oxfoundry] .page-header p{font-size:.9375rem;color:var(--text-muted)}
+		:root[data-skin=oxfoundry] .detail-section-title,:root[data-skin=oxfoundry] .job-detail-title{font-family:var(--font-display);font-size:1.125rem;font-weight:600;letter-spacing:-.015em}
+		:root[data-skin=oxfoundry] .sidebar-group-label,:root[data-skin=oxfoundry] .crm-table thead th,:root[data-skin=oxfoundry] .detail-item-label,:root[data-skin=oxfoundry] .dl-compact dt,:root[data-skin=oxfoundry] .fit-card-header,:root[data-skin=oxfoundry] .fit-col-label,:root[data-skin=oxfoundry] .market-card-label,:root[data-skin=oxfoundry] .kpi-label,:root[data-skin=oxfoundry] .stat-label{font-family:var(--font-sans);font-size:.8125rem;font-weight:500;letter-spacing:0;text-transform:none;color:var(--text-muted)}
+		:root[data-skin=oxfoundry] .sidebar-group-label::after{content:none}
+		:root[data-skin=oxfoundry] .crm-table[data-stack] td[data-label]:not([data-label=""])::before{font-family:var(--font-sans);font-size:.8125rem;letter-spacing:0;text-transform:none;color:var(--text-muted)}
+		:root[data-skin=oxfoundry] .stat-value,:root[data-skin=oxfoundry] .kpi-value{font-family:var(--font-display);font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+		:root[data-skin=oxfoundry] .stat-value{font-size:2.25rem}
+		:root[data-skin=oxfoundry] .kpi-value{font-size:clamp(1rem,4cqi,2.25rem)}
+		:root[data-skin=oxfoundry] .kpi-cell{padding:clamp(.75rem,3cqi,1.5rem)}
+		:root[data-skin=oxfoundry] .row-sub,:root[data-skin=oxfoundry] .queue-meta,:root[data-skin=oxfoundry] .funnel-pct,:root[data-skin=oxfoundry] .occ-range,:root[data-skin=oxfoundry] .timeline-meta,:root[data-skin=oxfoundry] .job-detail-meta,:root[data-skin=oxfoundry] .market-disclaimer{font-family:var(--font-sans)}
+		:root[data-skin=oxfoundry] .stat-value,:root[data-skin=oxfoundry] .kpi-value,:root[data-skin=oxfoundry] .kpi-delta,:root[data-skin=oxfoundry] .funnel-count,:root[data-skin=oxfoundry] .funnel-pct,:root[data-skin=oxfoundry] .delta,:root[data-skin=oxfoundry] .sidebar-count,:root[data-skin=oxfoundry] .occ-head,:root[data-skin=oxfoundry] .occ-range,:root[data-skin=oxfoundry] .fit-chip,:root[data-skin=oxfoundry] .suc-chip,:root[data-skin=oxfoundry] .ou-glyph{font-variant-numeric:tabular-nums}
+		:root[data-skin=oxfoundry] pre,:root[data-skin=oxfoundry] code,:root[data-skin=oxfoundry] kbd,:root[data-skin=oxfoundry] samp{font-family:var(--font-code)}
+		:root[data-skin=oxfoundry] textarea[style*="--font-mono"]{font-family:var(--font-code)!important}
+		:root[data-skin=oxfoundry] .funnel-count{font-family:var(--font-sans);font-weight:600}
+		:root[data-skin=oxfoundry] .queue-row{padding:1.25rem 1.5rem;gap:1.5rem}
+		:root[data-skin=oxfoundry] .queue-title{font-size:.9375rem;font-weight:500}
+		:root[data-skin=oxfoundry] .filter-bar{padding:0;background:transparent;border:0}
+		:root[data-skin=oxfoundry] .filter-chip{padding:.3125rem .875rem;border:0;background:var(--bg-raised);font-size:.8125rem;color:var(--text-secondary)}
+		:root[data-skin=oxfoundry] .filter-chip:hover{color:var(--text-primary);background:var(--bg-elevated)}
+		:root[data-skin=oxfoundry] .filter-chip.active{color:var(--accent-text);background:var(--accent-soft);font-weight:500}
+		:root[data-skin=oxfoundry] .btn{min-height:2.5rem;padding:.4375rem 1rem;border-radius:var(--radius);font-weight:500}
+		:root[data-skin=oxfoundry] .btn-sm{min-height:2rem;padding:.25rem .75rem}
+		:root[data-skin=oxfoundry] .btn-lg{min-height:3rem}
+		:root[data-skin=oxfoundry] .btn-primary{background:var(--btn-primary-bg);color:var(--on-btn-primary)}
+		:root[data-skin=oxfoundry] .btn-primary:hover{background:var(--btn-primary-hover)}
+		:root[data-skin=oxfoundry] .queue-actions .btn-primary,:root[data-skin=oxfoundry] .crm-table .btn-primary{background:var(--accent-soft);color:var(--accent-text)}
+		:root[data-skin=oxfoundry] .queue-actions .btn-primary:hover,:root[data-skin=oxfoundry] .crm-table .btn-primary:hover{background:var(--accent-soft);filter:brightness(.96)}
+		:root[data-skin=oxfoundry] .btn-secondary{background:var(--bg-raised);color:var(--text-primary);border-color:var(--border)}
+		:root[data-skin=oxfoundry] .btn-secondary:hover{background:var(--bg-elevated);border-color:var(--border-control)}
+		:root[data-skin=oxfoundry] .btn.btn-soft{background:var(--accent-soft);color:var(--accent-text)}
+		:root[data-skin=oxfoundry] .btn.btn-soft:hover{background:var(--accent-soft);filter:brightness(.96)}
+		:root[data-skin=oxfoundry] .btn-ghost{color:var(--accent-text)}
+		:root[data-skin=oxfoundry] .btn:disabled,:root[data-skin=oxfoundry] .btn[aria-disabled="true"]{background:var(--bg-elevated);color:var(--text-muted);border-color:var(--border)}
+		:root[data-skin=oxfoundry] input.pm7-input,:root[data-skin=oxfoundry] select.pm7-input,:root[data-skin=oxfoundry] textarea.pm7-input{background-color:var(--bg-raised);border-color:var(--border-control);border-radius:var(--radius);color:var(--text-primary)}
+		:root[data-skin=oxfoundry] .badge{font-family:var(--font-sans);font-size:.8125rem;font-weight:500;letter-spacing:0}
+		:root[data-skin=oxfoundry] .pm7-card.card-focus,:root[data-skin=oxfoundry] .stat-card.card-focus,:root[data-skin=oxfoundry] .card-focus{background:var(--night);color:var(--on-night);box-shadow:none}
+		:root[data-skin=oxfoundry] .card-focus h1,:root[data-skin=oxfoundry] .card-focus h2,:root[data-skin=oxfoundry] .card-focus h3,:root[data-skin=oxfoundry] .card-focus .stat-value,:root[data-skin=oxfoundry] .card-focus .kpi-value{font-family:var(--font-display);font-weight:600;letter-spacing:-.02em;color:var(--on-night)}
+		:root[data-skin=oxfoundry] .card-focus h2{font-size:1.75rem;line-height:1.15}
+		:root[data-skin=oxfoundry] .card-focus .stat-label,:root[data-skin=oxfoundry] .card-focus .card-focus-sub{color:var(--on-night-2)}
+		:root[data-skin=oxfoundry] .card-focus a{color:var(--on-night)}
+		:root[data-skin=oxfoundry] .card-focus .btn-primary{background:var(--on-night);color:var(--night)}
+		:root[data-skin=oxfoundry] .card-focus .btn-primary:hover{background:var(--on-night-2)}
+		@media(max-width:767px){
+			:root[data-skin=oxfoundry] .crm-table[data-stack] thead th,:root[data-skin=oxfoundry] .crm-table[data-stack] thead th:first-child{padding:0;border:0;background:transparent}
+			:root[data-skin=oxfoundry] .crm-table[data-stack] td,:root[data-skin=oxfoundry] .crm-table[data-stack] td:first-child{padding:.3125rem 1rem;border-bottom:0}
+			:root[data-skin=oxfoundry] .crm-table[data-stack] td[colspan]{padding:1rem}
+			:root[data-skin=oxfoundry] .sidebar{background:var(--bg-deep);padding:0 .75rem}
+			:root[data-skin=oxfoundry] #content{padding:1.25rem 1rem 2rem}
+			:root[data-skin=oxfoundry] .page-header h2{font-size:1.5rem}
+			:root[data-skin=oxfoundry] .btn{min-height:2.75rem}
+			:root[data-skin=oxfoundry] .btn-sm{min-height:2.25rem}
+			:root[data-skin=oxfoundry] .queue-row{padding:1rem 1.25rem}
+		}
+	</style>
+}
+
+// oxfoundryAuth re-skins the standalone login and MFA pages (their own inline
+// palette is dark-only; the oxfoundry tokens above win by selector specificity).
+templ oxfoundryAuth() {
+	<style>
+		:root[data-skin=oxfoundry] .login-card{border:0;border-radius:var(--radius-lg);box-shadow:none}
+		:root[data-skin=oxfoundry] .login-title{font-family:var(--font-display);font-size:1.625rem;font-weight:600;letter-spacing:-.015em}
+		:root[data-skin=oxfoundry] .login-field label{font-size:.875rem;font-weight:500}
+		:root[data-skin=oxfoundry] .login-form .pm7-input{background:var(--bg-raised);border-color:var(--border-control);border-radius:var(--radius);min-height:2.75rem}
+		:root[data-skin=oxfoundry] .login-form .pm7-input:focus{border-color:var(--accent)}
+		:root[data-skin=oxfoundry] .login-submit{min-height:2.75rem;border-radius:var(--radius);background:var(--btn-primary-bg);color:var(--on-btn-primary)}
+		:root[data-skin=oxfoundry] .login-submit:hover{background:var(--btn-primary-hover)}
+		:root[data-skin=oxfoundry] .login-error{border-radius:var(--radius)}
+	</style>
+}

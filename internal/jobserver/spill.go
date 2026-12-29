@@ -13,6 +13,28 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// oversizeStoreFor is a test seam over the production store resolution: the
+// engine singleton plus the acting account's scope. Tests swap it to inject a
+// mock oversize.Storer without a database. The boolean reports whether a
+// store is configured at all (false → no spill, graceful degradation).
+//
+//nolint:gochecknoglobals // test seam, defaults to the production resolution
+var oversizeStoreFor = func(ctx context.Context) (oversize.Storer, bool, error) {
+	store := engine.GetOversizeStore()
+	if store == nil {
+		return nil, false, nil
+	}
+
+	// Spills are account-owned (plan ADR-10): the row must be written under
+	// the acting account or not at all. No account identity → fail closed
+	// (callers fall back to the inline payload via handleSpill).
+	aid, ok := accounts.AccountFrom(ctx)
+	if !ok {
+		return nil, false, errors.New("oversize spill: no account identity in context")
+	}
+	return store.ForAccount(aid), true, nil
+}
+
 // spillIfOversize marshals payload, checks it against the oversize threshold,
 // and returns a *mcp.CallToolResult carrying the envelope if the payload was
 // spilled, or (nil, false, nil) if the payload is small enough to return
@@ -40,21 +62,16 @@ import (
 //
 // Marshal-error path (ok=false, err!=nil):
 //   - Also not graceful: envelope JSON serialization failed. Same caller advice.
-func spillIfOversize[T any](ctx context.Context, toolName string, payload T) (*mcp.CallToolResult, bool, error) {
-	store := engine.GetOversizeStore()
-	if store == nil {
+func spillIfOversize[T any](ctx context.Context, toolName string, payload T, opts ...oversize.SpillOption) (*mcp.CallToolResult, bool, error) {
+	store, configured, err := oversizeStoreFor(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if !configured {
 		return nil, false, nil
 	}
 
-	// Spills are account-owned (plan ADR-10): the row must be written under
-	// the acting account or not at all. No account identity → fail closed
-	// (callers fall back to the inline payload via handleSpill).
-	aid, ok := accounts.AccountFrom(ctx)
-	if !ok {
-		return nil, false, errors.New("oversize spill: no account identity in context")
-	}
-
-	spilled, err := oversize.MaybeSpill(ctx, store.ForAccount(aid), toolName, payload)
+	spilled, err := oversize.MaybeSpill(ctx, store, toolName, payload, opts...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -91,8 +108,8 @@ func spillIfOversize[T any](ctx context.Context, toolName string, payload T) (*m
 //	    return cr, zero, nil
 //	}
 //	return nil, out, nil
-func handleSpill[T any](ctx context.Context, toolName string, payload T) (*mcp.CallToolResult, bool) {
-	cr, spilled, err := spillIfOversize(ctx, toolName, payload)
+func handleSpill[T any](ctx context.Context, toolName string, payload T, opts ...oversize.SpillOption) (*mcp.CallToolResult, bool) {
+	cr, spilled, err := spillIfOversize(ctx, toolName, payload, opts...)
 	if err != nil {
 		slog.Warn("oversize spill failed; returning original",
 			slog.String("tool", toolName),

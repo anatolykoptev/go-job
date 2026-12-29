@@ -32,6 +32,22 @@ var ErrNoAPIKey = errors.New("source: API key not configured")
 // Maps to outcome=parse_fail in the metric classifier.
 var ErrParse = errors.New("source: response parse failure")
 
+// ErrBlocked is returned when an upstream source refuses the request: HTTP
+// 403/429, a hard authentication block, or a bot challenge. Maps to
+// outcome=blocked in the per-source status classifier.
+var ErrBlocked = errors.New("source: upstream refused")
+
+// blockedError attaches ErrBlocked to err without changing err's message.
+// errors.Join would expose both causes but append ErrBlocked's text on a new
+// line; exposing both through the unwrap tree keeps connector messages stable.
+type blockedError struct {
+	err error
+}
+
+func (e blockedError) Error() string { return e.err.Error() }
+
+func (e blockedError) Unwrap() []error { return []error{e.err, ErrBlocked} }
+
 // ErrBodyTruncated is returned when a response body hit the read-cap DoS
 // ceiling mid-read: the reader consumed the cap and there were more bytes
 // available, meaning the source exceeds the ceiling. Makes the failure visible

@@ -59,7 +59,7 @@ func TestMaybeSpill_LargePayload_Spills(t *testing.T) {
 	require.True(t, ok, "expected *Envelope, got %T", result)
 	assert.Equal(t, int64(99), env.OversizeID)
 	assert.Equal(t, "my_tool", env.ToolName)
-	assert.Equal(t, "oversize_get", env.RetrieveVia)
+	assert.Equal(t, "oversize", env.RetrieveVia)
 	assert.NotEmpty(t, env.SHA256)
 	assert.Greater(t, env.SizeBytes, 10)
 
@@ -133,4 +133,76 @@ func TestMaybeSpill_StoreError_Bubbled(t *testing.T) {
 	_, err := MaybeSpill(context.Background(), store, "tool", payload)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "pg: connection refused")
+}
+
+func TestMaybeSpill_WithSources_EnvelopeCarriesSources(t *testing.T) {
+	t.Setenv("GO_JOB_OVERSIZE_THRESHOLD_BYTES", "10")
+	store := &mockStorer{retID: 11}
+	ctx := context.Background()
+
+	type sourceStatus struct {
+		Source  string `json:"source"`
+		Outcome string `json:"outcome"`
+	}
+	sources := []sourceStatus{
+		{Source: "lever", Outcome: "ok"},
+		{Source: "greenhouse", Outcome: "empty"},
+	}
+	payload := map[string]any{
+		"jobs":    []any{map[string]string{"title": strings.Repeat("x", 50)}},
+		"sources": sources,
+	}
+	result, err := MaybeSpill(ctx, store, "job_search", payload, WithSources(sources))
+	require.NoError(t, err)
+	env, ok := result.(*Envelope)
+	require.True(t, ok, "expected *Envelope, got %T", result)
+
+	// The envelope carries the sources as raw JSON.
+	require.NotNil(t, env.Sources, "envelope must carry sources when WithSources is passed")
+	var got []sourceStatus
+	require.NoError(t, json.Unmarshal(env.Sources, &got))
+	assert.Equal(t, sources, got)
+
+	// And the marshalled envelope JSON contains the "sources" key.
+	raw, err := json.Marshal(env)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"sources"`)
+
+	// The stored payload (recoverable via the oversize tool) is unchanged: it is
+	// the full marshalled payload, not the envelope.
+	require.Len(t, store.saved, 1)
+	storedPayload, err := json.Marshal(payload)
+	require.NoError(t, err)
+	assert.JSONEq(t, string(storedPayload), string(store.saved[0].Payload))
+}
+
+func TestMaybeSpill_NoSourcesOption_NoKeyInJSON(t *testing.T) {
+	t.Setenv("GO_JOB_OVERSIZE_THRESHOLD_BYTES", "10")
+	store := &mockStorer{retID: 12}
+	ctx := context.Background()
+
+	payload := map[string]string{"data": strings.Repeat("z", 100)}
+	result, err := MaybeSpill(ctx, store, "hunt_list", payload)
+	require.NoError(t, err)
+	env, ok := result.(*Envelope)
+	require.True(t, ok, "expected *Envelope, got %T", result)
+	assert.Nil(t, env.Sources)
+
+	raw, err := json.Marshal(env)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), `"sources"`, "envelope of a non-job_search tool must not carry a sources key")
+}
+
+func TestMaybeSpill_WithSources_SmallPayload_Unchanged(t *testing.T) {
+	t.Setenv("GO_JOB_OVERSIZE_THRESHOLD_BYTES", "100000")
+	store := &mockStorer{retID: 13}
+	ctx := context.Background()
+
+	payload := map[string]string{"key": "value"}
+	result, err := MaybeSpill(ctx, store, "job_search", payload, WithSources([]string{"lever"}))
+	require.NoError(t, err)
+	got, ok := result.(map[string]string)
+	require.True(t, ok, "small payload must be returned unchanged, got %T", result)
+	assert.Equal(t, payload, got)
+	assert.Len(t, store.saved, 0, "small payload must not spill even with WithSources")
 }

@@ -105,7 +105,7 @@ func (p *Panel) csrfProtect(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		if !p.verifyCSRFToken(w, r, "resource: MountAction CSRF verification failed", "path", r.URL.Path) {
+		if !p.verifyCSRFToken(w, r, "resource: MountAction CSRF verification failed", "path", sanitizeForLog(r.URL.Path)) {
 			return
 		}
 

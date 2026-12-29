@@ -1,0 +1,24 @@
+name: alerts
+
+# Validates the Prometheus alert rules with promtool. An invalid rules file is
+# rejected whole by Prometheus, so every alert in it goes silent.
+
+on:
+  pull_request:
+    paths:
+      - alerts-go-job.yml
+      - .github/workflows/alerts.yml
+
+permissions:
+  contents: read
+
+jobs:
+  promtool:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: promtool check rules
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w --entrypoint promtool \
+            prom/prometheus:v3.16.0 check rules alerts-go-job.yml

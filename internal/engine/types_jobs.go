@@ -9,7 +9,7 @@ type JobSearchInput struct {
 	JobType    string `json:"job_type,omitempty" jsonschema:"Job type: full-time, part-time, contract, temporary"`
 	Remote     string `json:"remote,omitempty" jsonschema:"Work type: onsite, hybrid, remote"`
 	TimeRange  string `json:"time_range,omitempty" jsonschema:"Time posted: day, week, month"`
-	Platform   string `json:"platform,omitempty" jsonschema:"Source filter: linkedin, greenhouse, lever, ats (greenhouse+lever), yc (workatastartup.com), hn (HN Who is Hiring), indeed, habr (Хабр Карьера), twitter (X/Twitter job tweets), google (Google Jobs), startup (yc+hn+ats), all (default)"`
+	Platform   string `json:"platform,omitempty" jsonschema:"Source filter: a source name or group; the tool schema lists the accepted values"`
 	Salary     string `json:"salary,omitempty" jsonschema:"Minimum salary filter for LinkedIn: 40k+, 60k+, 80k+, 100k+, 120k+, 140k+, 160k+, 180k+, 200k+"`
 	EasyApply  bool   `json:"easy_apply,omitempty" jsonschema:"LinkedIn only: filter to Easy Apply jobs (one-click apply)"`
 	Language   string `json:"language,omitempty" jsonschema:"Language code for the answer (default: all)"`
@@ -39,7 +39,7 @@ type JobListing struct {
 	Description    string   `json:"description"`
 	Posted         string   `json:"posted"`
 	QualityScore   int      `json:"quality_score,omitempty"` // 0-100 deterministic posting-quality score (no LLM)
-	Relevance      float64  `json:"relevance,omitempty"`      // gate cosine [0,1]; 0 when the gate did not run
+	Relevance      float64  `json:"relevance,omitempty"`     // gate cosine [0,1]; 0 when the gate did not run
 }
 
 // Per-source outcome vocabulary reported in JobSearchOutput.Sources[].Outcome.
@@ -273,7 +273,6 @@ type MasterResumeBuildInput struct {
 	// baseline, so entities the new document omits and manual edits survive.
 	// Same consent/atomicity contract as a rebuild.
 	Merge bool `json:"merge,omitempty" jsonschema:"Fold the resume into the existing profile (preserves entities the document omits and manual edits) instead of rebuilding from scratch"`
-
 }
 
 // ResumeGenerateInput is the input for resume_generate.

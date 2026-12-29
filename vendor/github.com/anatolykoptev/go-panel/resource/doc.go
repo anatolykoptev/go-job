@@ -1,5 +1,19 @@
 // Package resource is the core abstraction of go-panel — the "Directus-as-a-library" layer.
 //
+// Start with three calls: resource.New(resource.Config{...}) builds the Panel,
+// resource.Register(panel, resource.Resource{...}) adds a list (with its detail
+// page, form and sidebar entry), and panel.Handler() is the http.Handler to mount
+// at Config.BasePath. example/main.go is the runnable version.
+//
+// Beyond lists, the Panel mounts: MountPage (any page; render it with
+// Panel.RenderPage), MountAction (a CSRF-checked POST target), MountSettings and
+// MountSettingsAction (the settings area), MountTOTPEnrollment (two-factor
+// self-service). Resource carries role gating (RequiredRole), tenant scoping
+// (Scope), filter chips and modes (Filter, Views, FilterLabels), cross-links
+// (Relations, Row.ID, Row.Href, CrossLinkCell), a Writer (forms, delete, restore
+// and the Trash), a live sidebar Badge and Visible. DESIGN.md ("Components →
+// Index") maps each need to its field.
+//
 // A consumer declares a Resource (table, Sort columns, Filter dimensions, tenant Scope,
 // Lister closure) and calls Register to get a working admin list page: sort headers,
 // filter bar, pagination, and sidebar nav entry — all generated from the declaration
@@ -62,7 +76,7 @@
 //
 // # Column Width / Align
 //
-// admintable.Column.Width and .Align are now wired through list.templ.
+// admintable.Column.Width and .Align are wired through list.templ.
 // Set Width (e.g. "7rem") to constrain a column and Align ("right", "center")
 // to control cell text-align.  Both map to inline styles on <th> and <td>.
 package resource

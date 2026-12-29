@@ -30,12 +30,15 @@ type Source interface {
 // Query holds all search parameters passed to a connector.
 type Query struct {
 	Query, Location, Experience, JobType, Remote, TimeRange, Salary, Language string
-	Limit, Offset                                                              int
-	EasyApply                                                                  bool
+	Limit, Offset                                                             int
+	EasyApply                                                                 bool
 }
 
-// groupAll is the sentinel group name matched by platform=all fan-out.
-const groupAll = "all"
+// GroupAll is the sentinel group name matched by platform=all fan-out. It is
+// exported so tool schemas derive the sentinel from here instead of repeating it.
+const GroupAll = "all"
+
+const groupAll = GroupAll
 
 // Registry maps platform names to Sources, preserving insertion order.
 type Registry struct {

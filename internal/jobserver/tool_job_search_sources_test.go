@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,6 +50,122 @@ func TestClassifySourceResult_BreakerOpen_Blocked(t *testing.T) {
 	st := classifySourceResult(r)
 	if st.Outcome != engine.SourceOutcomeBlocked {
 		t.Fatalf("outcome = %q, want %q (err: %v)", st.Outcome, engine.SourceOutcomeBlocked, r.err)
+	}
+}
+
+type classifierRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f classifierRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+// realLinkedInRefusalError drives SearchLinkedInJobs through its real cascade
+// with the network cut at public configuration seams: the proxy-fetch tier is
+// uninitialized (a transport failure) and the go-wowa render HTTP client is a
+// fake that returns a LinkedIn challenge page. No LinkedIn or go-wowa network
+// call is made.
+func realLinkedInRefusalError(t *testing.T) error {
+	t.Helper()
+	origClient := engine.Cfg.HTTPClient
+	origTimeout := engine.Cfg.FetchTimeout
+	t.Cleanup(func() {
+		engine.Cfg.HTTPClient = origClient
+		engine.Cfg.FetchTimeout = origTimeout
+	})
+	engine.Cfg.FetchTimeout = 2 * time.Second
+	engine.Cfg.HTTPClient = &http.Client{Transport: classifierRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		const body = `{"url":"https://www.linkedin.com/jobs","html":"<html><body>security verification challenge</body></html>"}`
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Request:    req,
+		}, nil
+	})}
+
+	_, err := jobs.SearchLinkedInJobs(context.Background(), "golang", "", "", "", "", "", "", 1, false)
+	if err == nil {
+		t.Fatal("test setup: LinkedIn challenge cascade returned nil error")
+	}
+	return err
+}
+
+type emptyBoardDiscoverer struct{}
+
+func (emptyBoardDiscoverer) DiscoverBoardURLs(context.Context, string) ([]engine.SearxngResult, error) {
+	return nil, nil
+}
+
+// realCraigslistRefusalError drives SearchCraigslistJobs through its real
+// ladder with only local fakes: the stealth client is absent, ox-browser is an
+// httptest server reporting an inner 403, the proxy-fetch RSS fallback is
+// uninitialized, and discovery returns a definitive empty answer. No Craigslist
+// or ox-browser network call is made.
+func realCraigslistRefusalError(t *testing.T) error {
+	t.Helper()
+	origBrowser := engine.Cfg.BrowserClient
+	origClient := engine.Cfg.HTTPClient
+	origOxURL := engine.Cfg.OxBrowserURL
+	origTimeout := engine.Cfg.FetchTimeout
+	origDiscoverer := jobs.ATSDiscoverer
+	t.Cleanup(func() {
+		engine.Cfg.BrowserClient = origBrowser
+		engine.Cfg.HTTPClient = origClient
+		engine.Cfg.OxBrowserURL = origOxURL
+		engine.Cfg.FetchTimeout = origTimeout
+		jobs.SetATSDiscoverer(origDiscoverer)
+	})
+
+	ox := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/fetch" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"status":403,"headers":{},"body":"","cf_detected":false}`)
+	}))
+	t.Cleanup(ox.Close)
+
+	engine.Cfg.BrowserClient = nil
+	engine.Cfg.HTTPClient = ox.Client()
+	engine.Cfg.OxBrowserURL = ox.URL
+	engine.Cfg.FetchTimeout = 2 * time.Second
+	jobs.SetATSDiscoverer(emptyBoardDiscoverer{})
+
+	_, err := jobs.SearchCraigslistJobs(context.Background(), "warehouse", "sfbay", 1)
+	if err == nil {
+		t.Fatal("test setup: Craigslist 403 ladder returned nil error")
+	}
+	return err
+}
+
+// TestClassifySourceResult_BlockedClassification covers the blocked outcome
+// contract: the exported sentinel itself, wrapping, and the LinkedIn and
+// Craigslist errors as their real connectors return them must classify as
+// blocked; transport and deadline failures must remain failed.
+func TestClassifySourceResult_BlockedClassification(t *testing.T) {
+	linkedInErr := realLinkedInRefusalError(t)
+	craigslistErr := realCraigslistRefusalError(t)
+
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "bare ErrBlocked", err: jobs.ErrBlocked, want: engine.SourceOutcomeBlocked},
+		{name: "wrapped ErrBlocked", err: fmt.Errorf("source fetch: %w", jobs.ErrBlocked), want: engine.SourceOutcomeBlocked},
+		{name: "LinkedIn real refusal", err: linkedInErr, want: engine.SourceOutcomeBlocked},
+		{name: "Craigslist real refusal", err: craigslistErr, want: engine.SourceOutcomeBlocked},
+		{name: "plain transport error", err: errors.New("dial tcp: connection refused"), want: engine.SourceOutcomeFailed},
+		{name: "deadline error", err: context.DeadlineExceeded, want: engine.SourceOutcomeFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := classifySourceResult(sourceResult{name: "test-source", err: tt.err})
+			if st.Outcome != tt.want {
+				t.Fatalf("outcome = %q, want %q (err: %v)", st.Outcome, tt.want, tt.err)
+			}
+		})
 	}
 }
 

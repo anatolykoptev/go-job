@@ -1,0 +1,275 @@
+package components
+
+import (
+	"fmt"
+	"math"
+	"strconv"
+)
+
+// The three data-viz primitives of the panel: Ring (a share of a total),
+// BarList (rows scaled to a GIVEN total, never to the largest row) and
+// Columns (counts over time, scaled to the series max). Pure SVG/CSS, no JS;
+// all colours come from the canon tokens via the gp-* classes in pm7.css, so
+// both themes work and no consumer restyles them downstream.
+//
+// The numeric formats here are fixed (%.1f / %.3f / %d) so no open string
+// ever becomes markup; labels and notes go through templ escaping.
+
+const (
+	ringMinStroke = 4.0
+	// The stroke interpolates between the two canonical sizes from the
+	// design spec: 22 px stroke at 172 px, 6 px at 40 px, flat ends.
+	ringSmallSize   = 40
+	ringSmallStroke = 6.0
+	ringLargeSize   = 172
+	ringLargeStroke = 22.0
+
+	// ringDashPrecision keeps the dasharray exact enough that a share like
+	// 43/120 = 0.35833 is asserted within 0.001.
+	ringValueFontFrac  = 0.24
+	ringTotalFontFrac  = 0.09
+	ringTotalFontFloor = 11 // the canon type floor — nothing smaller, ever
+
+	hundredPct = 100.0
+)
+
+// RingTone picks the arc colour. RingToneYou is the accent: it marks the
+// caller's OWN data (your ring, your bar) and interaction — never a
+// competitor, never the current period. Everything else is RingToneGrey.
+type RingTone int
+
+const (
+	RingToneGrey RingTone = iota
+	RingToneYou
+)
+
+func ringArcClass(t RingTone) string {
+	if t == RingToneYou {
+		return "gp-ring-arc gp-ring-arc-you"
+	}
+	return "gp-ring-arc"
+}
+
+// Ring is a share of a total drawn as a donut: the arc is Value/Total of the
+// circle on a grey track, starting at 12 o'clock with flat ends. Total 0 (or
+// a negative) renders the empty track — no division by zero, no NaN in the
+// markup. Center prints the big value over "of <total>" inside the ring; small
+// rings leave it off and carry the numbers beside them instead.
+type Ring struct {
+	Value  int
+	Total  int
+	Size   int // edge length in px; <= 0 renders the 172 px hero size
+	Tone   RingTone
+	Center bool
+}
+
+func ringSize(r Ring) int {
+	if r.Size <= 0 {
+		return ringLargeSize // the hero size; small rings pass Size 40
+	}
+	return r.Size
+}
+
+func ringStroke(size int) float64 {
+	s := ringSmallStroke + float64(size-ringSmallSize)*(ringLargeStroke-ringSmallStroke)/(ringLargeSize-ringSmallSize)
+	return math.Min(math.Max(ringMinStroke, s), float64(size)/2)
+}
+
+// ringFraction is the share of the circle the arc covers, clamped to [0,1].
+// A zero or negative total — or a zero/negative value — is an empty track.
+func ringFraction(value, total int) float64 {
+	if total <= 0 || value <= 0 {
+		return 0
+	}
+	return math.Min(1, float64(value)/float64(total))
+}
+
+func ringAria(r Ring) string {
+	return fmt.Sprintf("%d of %d", r.Value, r.Total)
+}
+
+func ringFontSize(size int, frac float64, floor int) int {
+	return max(floor, int(math.Round(float64(size)*frac)))
+}
+
+templ RingView(r Ring) {
+	{{
+		size := ringSize(r)
+		stroke := ringStroke(size)
+		radius := (float64(size) - stroke) / 2
+		circumference := 2 * math.Pi * radius
+		arc := ringFraction(r.Value, r.Total) * circumference
+		centre := float64(size) / 2
+	}}
+	<svg
+		width={ strconv.Itoa(size) }
+		height={ strconv.Itoa(size) }
+		viewBox={ fmt.Sprintf("0 0 %d %d", size, size) }
+		class="gp-ring"
+		role="img"
+		aria-label={ ringAria(r) }
+	>
+		<title>{ ringAria(r) }</title>
+		<circle
+			class="gp-ring-track"
+			cx={ fmt.Sprintf("%.2f", centre) }
+			cy={ fmt.Sprintf("%.2f", centre) }
+			r={ fmt.Sprintf("%.2f", radius) }
+			stroke-width={ fmt.Sprintf("%.2f", stroke) }
+		></circle>
+		if arc > 0 {
+			<circle
+				class={ ringArcClass(r.Tone) }
+				cx={ fmt.Sprintf("%.2f", centre) }
+				cy={ fmt.Sprintf("%.2f", centre) }
+				r={ fmt.Sprintf("%.2f", radius) }
+				stroke-width={ fmt.Sprintf("%.2f", stroke) }
+				stroke-dasharray={ fmt.Sprintf("%.3f %.3f", arc, circumference) }
+				transform={ fmt.Sprintf("rotate(-90 %.2f %.2f)", centre, centre) }
+			></circle>
+		}
+		if r.Center {
+			<text x="50%" y="46%" text-anchor="middle" class="gp-ring-value" style={ templ.SafeCSS(fmt.Sprintf("font-size:%dpx", ringFontSize(size, ringValueFontFrac, ringTotalFontFloor))) }>{ strconv.Itoa(r.Value) }</text>
+			<text x="50%" y="62%" text-anchor="middle" class="gp-ring-total" style={ templ.SafeCSS(fmt.Sprintf("font-size:%dpx", ringFontSize(size, ringTotalFontFrac, ringTotalFontFloor))) }>{ "of " + strconv.Itoa(r.Total) }</text>
+		}
+	</svg>
+}
+
+// BarRow is one row of a BarList. Highlight marks the caller's own row (the
+// accent — at most one row per list); Note is a small muted suffix on the
+// label, e.g. "tied with you".
+type BarRow struct {
+	Label     string
+	Count     int
+	Highlight bool
+	Note      string
+}
+
+// BarList compares rows against a SHARED scale: every bar's width is
+// Count/Total of the track, where Total is the real total the caller declares
+// (120 answers, 15 visits) — never the largest row. That is the invariant
+// the downstream "named instead" chart violated: scaling to the leader made a
+// 35% bar read as full. A zero/negative Total or Count renders an empty bar.
+type BarList struct {
+	Rows  []BarRow
+	Total int
+}
+
+// barWidthPct is Count/Total as a percentage of the track, clamped to
+// [0, 100] — a row over the total still fills the track, never overflows it.
+func barWidthPct(count, total int) float64 {
+	if total <= 0 || count <= 0 {
+		return 0
+	}
+	return math.Min(hundredPct, float64(count)*hundredPct/float64(total))
+}
+
+func barClass(highlight bool) string {
+	if highlight {
+		return "gp-barlist-bar gp-barlist-bar-you"
+	}
+	return "gp-barlist-bar"
+}
+
+func barAria(row BarRow, total int) string {
+	return fmt.Sprintf("%s: %d of %d", row.Label, row.Count, total)
+}
+
+func barStyle(count, total int) templ.SafeCSS {
+	return templ.SafeCSS(fmt.Sprintf("width:%.1f%%", barWidthPct(count, total)))
+}
+
+templ BarListView(b BarList) {
+	<ul class="gp-barlist">
+		for _, row := range b.Rows {
+			<li class="gp-barlist-row">
+				<div class="gp-barlist-head">
+					<span class="gp-barlist-label">
+						{ row.Label }
+						if row.Note != "" {
+							<span class="gp-barlist-note">{ row.Note }</span>
+						}
+					</span>
+					<span class="gp-barlist-count">{ strconv.Itoa(row.Count) }</span>
+				</div>
+				<div class="gp-barlist-track">
+					<div class={ barClass(row.Highlight) } style={ barStyle(row.Count, b.Total) } role="img" aria-label={ barAria(row, b.Total) }></div>
+				</div>
+			</li>
+		}
+	</ul>
+}
+
+// Column is one vertical bar: a count at a point in time.
+type Column struct {
+	Label string
+	Value int
+}
+
+// Columns draws counts over time as vertical bars scaled to the SERIES MAX
+// (unlike BarList there is no external total — the max is the honest scale
+// for a time series). The value prints above each bar, the label below.
+// Current is the index of the column in the accent (the current period, or
+// the caller's own column); pass a negative index when no column is current.
+// An all-zero or empty series renders zero-height bars, no NaN.
+type Columns struct {
+	Series  []Column
+	Current int
+}
+
+// columnsMax is the largest value in the series, 0 for an empty/zero series.
+func columnsMax(series []Column) int {
+	m := 0
+	for _, c := range series {
+		m = max(m, c.Value)
+	}
+	return m
+}
+
+// columnHeightPct scales a value to the series max as a percentage.
+func columnHeightPct(value, maxValue int) float64 {
+	if maxValue <= 0 || value <= 0 {
+		return 0
+	}
+	return math.Min(hundredPct, float64(value)*hundredPct/float64(maxValue))
+}
+
+func columnClass(i, current int) string {
+	if i == current {
+		return "gp-col-bar gp-col-bar-current"
+	}
+	return "gp-col-bar"
+}
+
+func columnAria(c Column, current bool) string {
+	if current {
+		return fmt.Sprintf("%s: %d, current", c.Label, c.Value)
+	}
+	return fmt.Sprintf("%s: %d", c.Label, c.Value)
+}
+
+func columnLabelClass(current bool) string {
+	if current {
+		return "gp-col-label gp-col-label-current"
+	}
+	return "gp-col-label"
+}
+
+func columnStyle(value, maxValue int) templ.SafeCSS {
+	return templ.SafeCSS(fmt.Sprintf("height:%.1f%%", columnHeightPct(value, maxValue)))
+}
+
+templ ColumnsView(c Columns) {
+	{{ maxValue := columnsMax(c.Series) }}
+	<ul class="gp-columns">
+		for i, col := range c.Series {
+			<li class="gp-col">
+				<span class="gp-col-value">{ strconv.Itoa(col.Value) }</span>
+				<div class="gp-col-track">
+					<div class={ columnClass(i, c.Current) } style={ columnStyle(col.Value, maxValue) } role="img" aria-label={ columnAria(col, i == c.Current) }></div>
+				</div>
+				<span class={ columnLabelClass(i == c.Current) }>{ col.Label }</span>
+			</li>
+		}
+	</ul>
+}

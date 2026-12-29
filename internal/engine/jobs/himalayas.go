@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,9 @@ import (
 const (
 	himalayasAPIURL   = "https://himalayas.app/jobs/api"
 	himalayasCacheKey = "himalayas_jobs"
+	// maxLoggedHimalayasSalaryPeriods bounds the distinct free-text period values
+	// carried by the per-response warning; the full count remains in rows.
+	maxLoggedHimalayasSalaryPeriods = 5
 )
 
 type himalayasResponse struct {
@@ -111,9 +115,16 @@ func parseHimalayasResponse(data []byte) ([]engine.FreelanceJob, error) {
 	}
 
 	jobs := make([]engine.FreelanceJob, 0, len(resp.Jobs))
+	unrecognisedPeriods := map[string]struct{}{}
+	unrecognisedRows := 0
 	for _, hj := range resp.Jobs {
 		if hj.ApplicationURL == "" {
 			continue
+		}
+		if !himalayasPeriodRecognised(hj.SalaryPeriod) {
+			unrecognisedRows++
+			unrecognisedPeriods[hj.SalaryPeriod] = struct{}{}
+			engine.IncrHimalayasUnrecognisedSalaryPeriod()
 		}
 		tags := hj.Categories
 		if len(hj.Seniority) > 0 {
@@ -131,6 +142,23 @@ func parseHimalayasResponse(data []byte) ([]engine.FreelanceJob, error) {
 		})
 	}
 
+	if unrecognisedRows > 0 {
+		periods := make([]string, 0, len(unrecognisedPeriods))
+		for period := range unrecognisedPeriods {
+			periods = append(periods, period)
+		}
+		sort.Strings(periods)
+		omitted := 0
+		if len(periods) > maxLoggedHimalayasSalaryPeriods {
+			omitted = len(periods) - maxLoggedHimalayasSalaryPeriods
+			periods = periods[:maxLoggedHimalayasSalaryPeriods]
+		}
+		slog.Warn("himalayas: rows with unrecognised salaryPeriod, failing salaries closed to 0",
+			slog.Int("rows", unrecognisedRows),
+			slog.Any("periods", periods),
+			slog.Int("omitted_periods", omitted))
+	}
+
 	return jobs, nil
 }
 
@@ -144,8 +172,10 @@ func parseHimalayasResponse(data []byte) ([]engine.FreelanceJob, error) {
 // "annual" and "yearly" (a plausible API synonym) plus the empty string (for
 // back-compat with sources that omit the field) pass through as-is. Any other
 // period (daily, weekly, monthly, …) returns 0 — we do not invent a conversion
-// factor for unknown periods, and a slog.Warn names the period so a silent
-// salary-NULL at scale is observable.
+// factor for unknown periods. The parse loop counts each affected row in
+// gojob_himalayas_unrecognised_salary_period_total{recognised="false"} and one
+// per-response slog.Warn names the distinct periods so a silent salary-NULL at
+// scale is observable in both metrics and logs.
 //
 // 0 means "undisclosed" on the freelance path, and it is not free: nullInt at
 // hunt/store.go:664 writes NULL for BudgetMin/BudgetMax, the row is stored and
@@ -163,19 +193,38 @@ func annualizeHimalayasSalary(v *float64, period string) int {
 	if v == nil {
 		return 0
 	}
-	switch strings.ToLower(period) {
-	case "hourly":
-		return int(math.Round(*v * 2080))
-	case "annual", "yearly", "":
-		return int(math.Round(*v))
-	default:
+	mult, ok := himalayasAnnualMultiplier(period)
+	if !ok {
 		// daily, weekly, monthly, … — fail closed (0 = undisclosed) rather
-		// than pass an unknown period through as annual. Log the period so a
-		// silent salary-NULL at scale is observable, not swallowed.
-		slog.Warn("himalayas: unrecognised salaryPeriod, failing closed to 0",
-			slog.String("period", period))
+		// than pass an unknown period through as annual. Counting and logging
+		// happen once per row/response in parseHimalayasResponse, not once per
+		// min/max call here.
 		return 0
 	}
+	return int(math.Round(*v * mult))
+}
+
+// himalayasAnnualMultiplier is the single definition of which salaryPeriod
+// values have a conversion: hourly (2080 h/yr), annual/yearly/empty (as-is).
+// Both the conversion and the unrecognised-period telemetry derive from it, so
+// a period cannot be converted without being counted as recognised, or the
+// reverse.
+func himalayasAnnualMultiplier(period string) (float64, bool) {
+	switch strings.ToLower(period) {
+	case "hourly":
+		return 2080, true
+	case "annual", "yearly", "":
+		return 1, true
+	default:
+		return 0, false
+	}
+}
+
+// himalayasPeriodRecognised reports whether salaryPeriod has a conversion
+// annualizeHimalayasSalary can apply confidently.
+func himalayasPeriodRecognised(period string) bool {
+	_, ok := himalayasAnnualMultiplier(period)
+	return ok
 }
 
 // parsePubDate handles pubDate as either a JSON string or a Unix timestamp number.

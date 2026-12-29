@@ -1,0 +1,115 @@
+package components
+
+// ListRow is one row of a plain grouped list: a title, an optional second
+// line, and an optional trailing value OR action. Rows are a list, never a
+// table — the grammar a short read-only list inside a Group uses instead of
+// an outlined .crm-table.
+//
+// When both Value and Action are set the Action wins: a row either states a
+// figure or offers a control, and a control that loses to a number silently
+// is worse than a number that never renders (the caller sees it at once).
+//
+// Every string field is HTML-escaped by templ. Href values are URL-sanitised
+// by templ (javascript: becomes about:invalid#TemplFailedSanitizationURL).
+type ListRow struct {
+	// ID, when non-empty, becomes the DOM id so a fragment response can be
+	// targeted precisely.
+	ID string
+	// Title is the row's one line of meaning (medium weight); Href makes it a
+	// link. Titles wrap at word boundaries — never truncated, never per letter.
+	Title string
+	Href  string
+	// Secondary is the optional second line under the title, muted.
+	Secondary string
+	// Value is the trailing figure, right-aligned and tabular.
+	Value string
+	// Action is the trailing control (a link or a POST form). Wins over Value.
+	Action *RowAction
+}
+
+func listRowAttrs(r ListRow) templ.Attributes {
+	if r.ID == "" {
+		return nil
+	}
+	return templ.Attributes{"id": r.ID}
+}
+
+// Group is the one container: a white rounded panel holding a titled section
+// of a page. Never nested. Title is a sentence-style heading; Subtitle is one
+// muted line under it. Both render only when non-empty.
+templ Group(title, subtitle string) {
+	<section class="group">
+		if title != "" {
+			<h3 class="group-title">{ title }</h3>
+		}
+		if subtitle != "" {
+			<p class="group-subtitle">{ subtitle }</p>
+		}
+		{ children... }
+	</section>
+}
+
+// ListRows renders rows inside .list-rows.
+templ ListRows(rows []ListRow) {
+	<div class="list-rows" role="list">
+		for _, r := range rows {
+			@ListRowView(r)
+		}
+	</div>
+}
+
+// ListRowView renders one .list-row. It is exported on its own so an htmx
+// action handler can return exactly this fragment (hx-target "closest
+// .list-row", hx-swap outerHTML).
+templ ListRowView(r ListRow) {
+	<div class="list-row" role="listitem" { listRowAttrs(r)... }>
+		<div class="list-row-main">
+			if r.Href != "" {
+				<a class="list-title" href={ r.Href }>{ r.Title }</a>
+			} else {
+				<span class="list-title">{ r.Title }</span>
+			}
+			if r.Secondary != "" {
+				<div class="list-row-secondary">{ r.Secondary }</div>
+			}
+		</div>
+		if r.Action != nil {
+			<div class="list-row-action">
+				if r.Action.Post != nil {
+					<form method="post" action={ r.Action.Post.URL } { postAttrs(*r.Action.Post, "closest .list-row")... }>
+						@postFields(*r.Action.Post)
+						<button type="submit" class={ btnClass(r.Action.Variant) }>{ r.Action.Label }</button>
+					</form>
+				} else {
+					<a class={ btnClass(r.Action.Variant) } href={ r.Action.Href }>{ r.Action.Label }</a>
+				}
+				if r.Href != "" {
+					@rowChevronLink(r.Href)
+				}
+			</div>
+		} else if r.Value != "" || r.Href != "" {
+			<div class="list-row-value">
+				{ r.Value }
+				if r.Href != "" {
+					@rowChevronLink(r.Href)
+				}
+			</div>
+		}
+	</div>
+}
+
+// rowChevronLink renders the chevron as its own anchor to the row Href: the
+// persistent cue is also a second, larger tap target next to the control or
+// value. The title anchor stays the accessible link — this one is aria-hidden
+// and out of the tab order (tabindex -1).
+templ rowChevronLink(href string) {
+	<a class="list-row-chevron-link" href={ href } aria-hidden="true" tabindex="-1">
+		@rowChevron()
+	</a>
+}
+
+// rowChevron is the muted trailing affordance of a linked row (Lucide
+// chevron-right): the cue that survives on touch, where there is no hover.
+templ rowChevron() {
+	<svg class="list-row-chevron" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+}

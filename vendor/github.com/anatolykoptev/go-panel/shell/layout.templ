@@ -2,7 +2,9 @@ package shell
 
 import (
 	"context"
+	"strings"
 
+	"github.com/anatolykoptev/go-panel/i18n"
 	"github.com/anatolykoptev/go-panel/shell/internal/assets"
 )
 
@@ -82,11 +84,11 @@ func profileLogoutURL(p ProfileConfig) string {
 
 // themeToggleLabel returns the aria-label for the theme toggle button,
 // naming the action (switch to the other theme) per the a11y requirement.
-func themeToggleLabel(theme string) string {
+func themeToggleLabel(s i18n.Strings, theme string) string {
 	if themeClass(theme) == ThemeLight {
-		return "Switch to dark theme"
+		return s.SwitchToDarkTheme
 	}
-	return "Switch to light theme"
+	return s.SwitchToLightTheme
 }
 
 // themeTogglePressed returns the aria-pressed value for the theme toggle
@@ -159,27 +161,45 @@ func toNavGroups(nav []NavItem, collapsedGroups map[string]bool) []navGrouped {
 // New state (sidebar collapse) is threaded via context.Context so this
 // signature stays frozen: use shell.ContextWithChrome before calling Render.
 templ Layout(title string, nav []NavItem, content templ.Component) {
+	{{ s := i18n.From(ctx) }}
 	<!DOCTYPE html>
-	<html lang="en" class={ ChromeFromContext(ctx).ThemeClass() }>
+	<html
+		lang={ s.Lang }
+		class={ ChromeFromContext(ctx).ThemeClass() }
+		if sk := ChromeFromContext(ctx).SkinAttr(); sk != "" {
+			data-skin={ sk }
+		}
+	>
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ title }</title>
-			<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230f172a'/><text x='6' y='22' font-size='18' fill='%233b82f6'>⚙</text></svg>"/>
+			<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23141414'/><text x='6' y='22' font-size='18' fill='%234daafc'>⚙</text></svg>"/>
 			<link rel="stylesheet" href="/admin/static/pm7.css"/>
 			@layoutStyles()
+			@ChromeFromContext(ctx).skinHead(ChromeFromContext(ctx).StaticBase)
+			if ChromeFromContext(ctx).Brand.Mark != nil {
+				@brandStyles()
+			}
 		</head>
 		<body>
 			<div class="app">
 				<aside class={ "sidebar", templ.KV("collapsed", ChromeFromContext(ctx).Collapsed) } id="sidebar">
 					<div class="sidebar-header">
-						<h1>{ title }</h1>
+						if brand := ChromeFromContext(ctx).Brand; brand.Mark != nil {
+							<div class="brand">
+								<span class="brand-mark" aria-hidden="true">@brand.Mark</span>
+								<span class="brand-name">{ brandName(brand, title) }</span>
+							</div>
+						} else {
+							<h1>{ title }</h1>
+						}
 						<div class="sidebar-header-actions">
-							<button type="button" class="theme-toggle" id="theme-toggle" aria-label={ themeToggleLabel(ChromeFromContext(ctx).Theme) } aria-pressed={ themeTogglePressed(ChromeFromContext(ctx).Theme) }>
+							<button type="button" class="theme-toggle" id="theme-toggle" aria-label={ themeToggleLabel(s, ChromeFromContext(ctx).ThemeClass()) } data-label-to-light={ s.SwitchToLightTheme } data-label-to-dark={ s.SwitchToDarkTheme } aria-pressed={ themeTogglePressed(ChromeFromContext(ctx).ThemeClass()) }>
 								<span class="theme-icon-moon" aria-hidden="true">&#9790;</span>
 								<span class="theme-icon-sun" aria-hidden="true">&#9728;</span>
 							</button>
-							<button type="button" class="sidebar-toggle" id="sidebar-toggle" title="Toggle sidebar">&#9776;</button>
+							<button type="button" class="sidebar-toggle" id="sidebar-toggle" title={ s.ToggleSidebar }>&#9776;</button>
 						</div>
 					</div>
 					<nav class="sidebar-nav">
@@ -213,6 +233,8 @@ templ Layout(title string, nav []NavItem, content templ.Component) {
 					<div class="sidebar-bottom">
 						if prof := ChromeFromContext(ctx).Profile; prof.Name != "" {
 							// Profile block — multi-user consumers (BcryptTOTPAuth).
+							// The badge callback runs once and feeds the gear and the rail item.
+							{{ gearBadge := settingsBadgeOf(ctx, prof) }}
 							<div class="sidebar-profile">
 								<div class="sidebar-profile-avatar" aria-hidden="true">{ avatarInitial(prof.Name) }</div>
 								<div class="sidebar-profile-info">
@@ -221,29 +243,37 @@ templ Layout(title string, nav []NavItem, content templ.Component) {
 										<div class="sidebar-profile-role">{ prof.Role }</div>
 									}
 								</div>
+								if prof.SettingsURL != "" && !prof.LegacySettingsRow {
+									@settingsGear(prof.SettingsURL, s, ChromeFromContext(ctx).SettingsActive, gearBadge)
+								}
 							</div>
 							if prof.SettingsURL != "" {
-								<a class="sidebar-item" href={ templ.SafeURL(prof.SettingsURL) } aria-label="Settings">
-									<span class="sidebar-icon">&#x2699;</span>
-									<span class="sidebar-label">Settings</span>
-									<span class="sidebar-tooltip">Settings</span>
-								</a>
+								if prof.LegacySettingsRow {
+									<a class="sidebar-item" href={ templ.SafeURL(prof.SettingsURL) } aria-label={ s.Settings }>
+										<span class="sidebar-icon">&#x2699;</span>
+										<span class="sidebar-label">{ s.Settings }</span>
+										<span class="sidebar-tooltip">{ s.Settings }</span>
+									</a>
+								} else {
+									@settingsRailItem(prof.SettingsURL, s, ChromeFromContext(ctx).SettingsActive, gearBadge, true)
+								}
 							}
 							<form method="POST" action={ templ.SafeURL(profileLogoutURL(prof)) } style="margin:0;padding:0;display:block">
-								<button type="submit" class="sidebar-item sidebar-item--logout" aria-label="Logout" style="anchor-name: --nav-logout">
+								<button type="submit" class="sidebar-item sidebar-item--logout" aria-label={ s.Logout } style="anchor-name: --nav-logout">
 									<span class="sidebar-icon">&#x2192;</span>
-									<span class="sidebar-label">Logout</span>
-									<span class="sidebar-tooltip" style="position-anchor: --nav-logout">Logout</span>
+									<span class="sidebar-label">{ s.Logout }</span>
+									<span class="sidebar-tooltip" style="position-anchor: --nav-logout">{ s.Logout }</span>
 								</button>
 							</form>
 						} else {
 							// Bare Logout — backward-compat for single-user consumers (HMACAuth)
 							// or when Profile.Name is empty.
+							@bareSettingsLink(ChromeFromContext(ctx).SettingsLink, s, ChromeFromContext(ctx).SettingsActive)
 							<form method="POST" action="/admin/logout" style="margin:0;padding:0;display:block">
-								<button type="submit" class="sidebar-item" aria-label="Logout" style="anchor-name: --nav-logout">
+								<button type="submit" class="sidebar-item" aria-label={ s.Logout } style="anchor-name: --nav-logout">
 									<span class="sidebar-icon">&#x2192;</span>
-									<span class="sidebar-label">Logout</span>
-									<span class="sidebar-tooltip" style="position-anchor: --nav-logout">Logout</span>
+									<span class="sidebar-label">{ s.Logout }</span>
+									<span class="sidebar-tooltip" style="position-anchor: --nav-logout">{ s.Logout }</span>
 								</button>
 							</form>
 						}
@@ -251,7 +281,7 @@ templ Layout(title string, nav []NavItem, content templ.Component) {
 				</aside>
 				<div class="sidebar-overlay" id="sidebar-overlay" aria-hidden="true"></div>
 				<main class="main">
-					<button type="button" class="sidebar-mobile-toggle" id="sidebar-mobile-toggle" aria-label="Open navigation">&#9776;</button>
+					<button type="button" class="sidebar-mobile-toggle" id="sidebar-mobile-toggle" aria-label={ s.OpenNavigation }>&#9776;</button>
 					<div id="content">
 						@content
 					</div>
@@ -262,6 +292,99 @@ templ Layout(title string, nav []NavItem, content templ.Component) {
 			<script src="/admin/static/admin.js" defer></script>
 		</body>
 	</html>
+}
+
+// brandStyles is the CSS for the optional brand block (sidebar header and login
+// page). It is emitted ONLY when ChromeState.Brand is set, so a consumer that
+// never opts in keeps byte-identical output — the golden files lock this.
+// The name uses var(--font-display, ...) with a fallback chain: graphite defines
+// no --font-display (only the skins do), and the chain resolves to --font-sans
+// there rather than dropping the declaration.
+// The name is a span, not the h1 the unbranded header uses: a skin's
+// .sidebar-header h1 rule (iris sets one) would otherwise out-specificity
+// .brand-name and the 18 px / 600 spec would silently lose.
+templ brandStyles() {
+	<style>
+		.brand{display:flex;align-items:center;gap:.625rem;min-width:0}
+		.brand-mark{width:26px;height:26px;flex-shrink:0;display:flex;align-items:center;color:var(--text-primary)}
+		.brand-mark svg{width:26px;height:26px;display:block}
+		.brand-name{margin:0;font-family:var(--font-display,var(--font-sans));font-size:18px;font-weight:600;letter-spacing:-.01em;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.sidebar.collapsed .brand-name{display:none}
+		.sidebar.collapsed .sidebar-header{flex-wrap:wrap}
+		.sidebar.collapsed .brand{width:100%;justify-content:center}
+		.login-brand{display:flex;align-items:center;justify-content:center;gap:.625rem;margin-bottom:1.25rem}
+		.login-brand .brand-name{display:flex;align-items:center}
+	</style>
+}
+
+// bareSettingsLink is the Settings item of the single-user sidebar: nothing at
+// all unless Panel.MountSettings (or the default mount) set a link.
+templ bareSettingsLink(url string, s i18n.Strings, active bool) {
+	if url != "" {
+		@settingsRailItem(url, s, active, "", false)
+	}
+}
+
+// gearIcon is the 16px settings gear, drawn with currentColor so it follows the
+// skin. Never a glyph: a font fallback changes its shape and size per platform.
+templ gearIcon() {
+	<svg class="gp-gear-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+		<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path>
+		<circle cx="12" cy="12" r="3"></circle>
+	</svg>
+}
+
+// settingsBadgeOf resolves the gear's count badge: ProfileConfig.SettingsBadge,
+// "" when unset or when it has nothing to say.
+func settingsBadgeOf(ctx context.Context, p ProfileConfig) string {
+	if p.SettingsBadge == nil {
+		return ""
+	}
+	return p.SettingsBadge(ctx)
+}
+
+// settingsGearLabel is the accessible name of the gear: "Settings", or with a
+// badge "Settings, N waiting" (Strings.SettingsWaiting).
+func settingsGearLabel(s i18n.Strings, badge string) string {
+	if badge == "" {
+		return s.Settings
+	}
+	return strings.Replace(s.SettingsWaiting, "%s", badge, 1)
+}
+
+// settingsGear is the gear button inside the profile row, beside the operator's
+// name. In the icon rail the profile row is hidden, so settingsRailItem carries it.
+templ settingsGear(url string, s i18n.Strings, active bool, badge string) {
+	<a
+		class={ "sidebar-gear", templ.KV("active", active) }
+		href={ templ.SafeURL(url) }
+		aria-label={ settingsGearLabel(s, badge) }
+		title={ settingsGearLabel(s, badge) }
+	>
+		@gearIcon()
+		if badge != "" {
+			<span class="sidebar-gear-badge" aria-hidden="true">{ badge }</span>
+		}
+	</a>
+}
+
+// settingsRailItem is the Settings item drawn as a sidebar row. railOnly hides it
+// while the sidebar is expanded (the gear in the profile row is the entry
+// there); the single-user sidebar has no profile row and shows it always.
+templ settingsRailItem(url string, s i18n.Strings, active bool, badge string, railOnly bool) {
+	<a
+		class={ "sidebar-item", templ.KV("sidebar-rail-only", railOnly), templ.KV("active", active) }
+		href={ templ.SafeURL(url) }
+		aria-label={ settingsGearLabel(s, badge) }
+		style="anchor-name: --nav-settings"
+	>
+		<span class="sidebar-icon">@gearIcon()</span>
+		<span class="sidebar-label">{ s.Settings }</span>
+		if badge != "" {
+			<span class="sidebar-count">{ badge }</span>
+		}
+		<span class="sidebar-tooltip" style="position-anchor: --nav-settings">{ settingsGearLabel(s, badge) }</span>
+	</a>
 }
 
 // navLink renders the raw <a> element for a single nav item.
@@ -344,34 +467,42 @@ type LoginLink struct {
 // chrome (and renders correctly even if pm7.css fails to load). basePath prefixes
 // the static-asset and form-action URLs, e.g. "/admin".
 templ LoginPage(basePath string, ident LoginIdentifier, errMsg string, links []LoginLink) {
+	{{ s := i18n.From(ctx) }}
 	<!DOCTYPE html>
-	<html lang="en" class={ themeClass("") }>
+	<html
+		lang={ s.Lang }
+		class={ ChromeFromContext(ctx).AuthThemeClass() }
+		if sk := ChromeFromContext(ctx).SkinAttr(); sk != "" {
+			data-skin={ sk }
+		}
+	>
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
-			<title>Admin Login</title>
+			<title>{ s.LoginTitle }</title>
 			<link rel="stylesheet" href={ basePath + "/static/pm7.css" }/>
 			<style>
 				:root{
-					--pm7-background:#060b18;--pm7-foreground:#e8edf5;--pm7-muted:#131c31;
-					--pm7-muted-foreground:#7b8ba8;--pm7-border:#1e2d4a;--pm7-input:#0c1222;
-					--pm7-primary:#3b82f6;--pm7-primary-hover:#2563eb;--pm7-primary-foreground:#fff;
+					--pm7-background:#141414;--pm7-foreground:#d6d6d6;--pm7-muted:#1f1f1f;
+					--pm7-muted-foreground:#9a9a9a;--pm7-border:#2b2b2b;--pm7-input:#282828;
+					--pm7-primary:#0078d4;--pm7-primary-hover:#006abe;--pm7-primary-foreground:#fff;
 					--pm7-radius:.625rem;
-					--bg-deep:#060b18;--bg-surface:#131c31;--accent:#3b82f6;
-					--accent-glow:rgba(59,130,246,.15);--text-primary:#e8edf5;
-					--text-secondary:#7b8ba8;--border:#1e2d4a;
+					--bg-deep:#141414;--bg-surface:#1f1f1f;--bg-elevated:#282828;--accent:#0078d4;--accent-text:#4daafc;
+					--accent-glow:rgba(0,120,212,.15);--text-primary:#d6d6d6;
+					--text-secondary:#9a9a9a;--border:#2b2b2b;--negative:#f28b82;--negative-bg:#3a1d1a;
 					--font-sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
 				}
 				*{box-sizing:border-box}
-				body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg-deep);color:var(--text-primary);font-family:var(--font-sans);font-size:.875rem;padding:1.5rem}
+				body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg-deep);color:var(--text-primary);font-family:var(--font-sans);font-size:.9375rem;padding:1.5rem}
 				.login-shell{width:100%;max-width:22rem}
-				.login-card{width:100%;padding:2rem;background:var(--bg-surface);border:1px solid var(--border);border-radius:.75rem}
-				.login-title{margin:0 0 1.5rem;font-size:1.125rem;font-weight:700;color:var(--text-primary);text-align:center;letter-spacing:.01em}
-				.login-error{margin-bottom:1rem;padding:.5rem .75rem;border-radius:.375rem;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.35);color:#fca5a5;font-size:.8125rem;text-align:center}
+				.login-card{width:100%;padding:2rem;background:var(--bg-surface);border:1px solid var(--border);border-radius:.625rem}
+				.login-title{margin:0 0 1.5rem;font-size:1.375rem;line-height:1.2;letter-spacing:-.012em;font-weight:650;color:var(--text-primary);text-align:center}
+				.login-error{margin-bottom:1rem;padding:.5rem .75rem;border-radius:.375rem;background:var(--negative-bg);border:1px solid var(--negative);color:var(--negative);font-size:.8125rem;text-align:center}
 				.login-field{margin-bottom:1rem}
 				.login-field label{display:block;margin-bottom:.375rem;font-size:.8125rem;color:var(--text-secondary)}
-				.login-form .pm7-input{width:100%;padding:.5rem .75rem;background:var(--bg-deep);border:1px solid var(--border);border-radius:.5rem;color:var(--text-primary);font-size:.875rem;outline:none;transition:border-color .15s,box-shadow .15s}
-				.login-form .pm7-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow)}
+				.login-form .pm7-input{width:100%;padding:.5rem .75rem;background:var(--bg-elevated);border:1px solid var(--border);border-radius:.375rem;color:var(--text-primary);font-size:.875rem;outline:none;transition:border-color .15s,box-shadow .15s}
+				.login-form .pm7-input:focus{border-color:var(--accent)}
+				.login-form .pm7-input:focus-visible,.login-submit:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 				.pw-wrap{position:relative}
 				.pw-wrap .pm7-input{padding-right:2.75rem}
 				.pw-toggle{position:absolute;top:0;right:0;height:100%;width:2.75rem;display:flex;align-items:center;justify-content:center;background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:0}
@@ -379,18 +510,30 @@ templ LoginPage(basePath string, ident LoginIdentifier, errMsg string, links []L
 				.pw-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:.5rem}
 				.pw-toggle svg{width:1.125rem;height:1.125rem;display:block}
 				.pw-toggle svg[hidden]{display:none}
-				.login-submit{width:100%;margin-top:.25rem;padding:.625rem;background:var(--accent);color:#fff;border:none;border-radius:.5rem;font-size:.875rem;font-weight:600;cursor:pointer;transition:background-color .15s}
+				.login-submit{width:100%;margin-top:.25rem;padding:.625rem;background:var(--accent);color:#fff;border:none;border-radius:.375rem;font-size:.875rem;font-weight:600;cursor:pointer;transition:background-color .15s}
 				.login-submit:hover{background:var(--pm7-primary-hover)}
 				.login-links{margin-top:1rem;display:flex;flex-direction:column;gap:.5rem;text-align:center}
-				.login-links a{color:var(--accent);font-size:.8125rem;text-decoration:none}
+				.login-links a{color:var(--accent-text);font-size:.8125rem;text-decoration:none}
 				.login-links a:hover{text-decoration:underline}
 			</style>
+			@ChromeFromContext(ctx).skinAuthHead(basePath + "/static")
+			if ChromeFromContext(ctx).Brand.Mark != nil {
+				@brandStyles()
+			}
 		</head>
 		<body>
 			<main class="login-shell">
 				<div class="pm7-card login-card">
 					<div class="pm7-card-content">
-						<h1 class="login-title">Admin</h1>
+						if brand := ChromeFromContext(ctx).Brand; brand.Mark != nil {
+							<div class="login-brand">
+								<span class="brand-mark" aria-hidden="true">@brand.Mark</span>
+								if brand.Name != "" {
+									<span class="brand-name">{ brand.Name }</span>
+								}
+							</div>
+						}
+						<h1 class="login-title">{ s.LoginHeading }</h1>
 						if errMsg != "" {
 							<div class="login-error" role="alert">{ errMsg }</div>
 						}
@@ -400,10 +543,10 @@ templ LoginPage(basePath string, ident LoginIdentifier, errMsg string, links []L
 								<input id={ ident.Name } name={ ident.Name } type={ ident.Type } autocomplete={ ident.Autocomplete } required autofocus class="pm7-input"/>
 							</div>
 							<div class="login-field">
-								<label for="password">Password</label>
+								<label for="password">{ s.Password }</label>
 								<div class="pw-wrap">
 									<input id="password" name="password" type="password" autocomplete="current-password" required class="pm7-input"/>
-									<button type="button" class="pw-toggle" id="pw-toggle" aria-label="Show password" aria-pressed="false">
+									<button type="button" class="pw-toggle" id="pw-toggle" aria-label={ s.ShowPassword } data-label-show={ s.ShowPassword } data-label-hide={ s.HidePassword } aria-pressed="false">
 										<svg class="pw-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 											<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"></path>
 											<circle cx="12" cy="12" r="3"></circle>
@@ -414,7 +557,7 @@ templ LoginPage(basePath string, ident LoginIdentifier, errMsg string, links []L
 									</button>
 								</div>
 							</div>
-							<button type="submit" class="pm7-button pm7-button--primary login-submit">Sign in</button>
+							<button type="submit" class="pm7-button pm7-button--primary login-submit">{ s.SignIn }</button>
 						</form>
 						if len(links) > 0 {
 							<nav class="login-links">
@@ -438,7 +581,7 @@ templ LoginPage(basePath string, ident LoginIdentifier, errMsg string, links []L
 						var show=inp.type==='password';
 						inp.type=show?'text':'password';
 						btn.setAttribute('aria-pressed',show?'true':'false');
-						btn.setAttribute('aria-label',show?'Hide password':'Show password');
+						btn.setAttribute('aria-label',btn.getAttribute(show?'data-label-hide':'data-label-show'));
 						if(eye){eye.hidden=show;}
 						if(off){off.hidden=!show;}
 					});
