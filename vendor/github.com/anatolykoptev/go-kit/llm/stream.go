@@ -158,6 +158,10 @@ func (c *Client) Stream(ctx context.Context, messages []Message, opts ...ChatOpt
 		return nil, lastErr
 	}
 
+	if c.hasNoValidAPIKey() {
+		return nil, ErrNoValidAPIKey
+	}
+
 	keys := make([]string, 0, 1+len(c.fallbackKeys))
 	keys = append(keys, c.apiKey)
 	keys = append(keys, c.fallbackKeys...)

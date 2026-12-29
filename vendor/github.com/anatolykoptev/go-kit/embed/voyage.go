@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/anatolykoptev/go-kit/httputil"
 	"io"
 	"log/slog"
 	"net/http"
@@ -115,8 +116,8 @@ func (v *VoyageClient) doRequest(ctx context.Context, bodyBytes []byte, texts []
 	defer func() {
 		if err := resp.Body.Close(); err != nil {
 			slog.Warn("voyage: response body close failed",
-				slog.String("url", voyageEndpoint),
-				slog.Any("error", err),
+				slog.String("url", httputil.ForLog(voyageEndpoint)),
+				slog.Any("error", httputil.RedactErr(err)),
 			)
 		}
 	}()

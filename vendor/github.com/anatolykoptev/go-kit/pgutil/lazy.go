@@ -32,6 +32,7 @@ type Lazy[T any] struct {
 	opts      Options
 	cancel    context.CancelFunc
 	done      chan struct{}
+	started   bool
 	tickerFn  func(d time.Duration) ticker // override for tests
 }
 
@@ -60,7 +61,10 @@ func NewLazy[T any](
 // Start begins the background connect and health-check loop.
 // Returns immediately. The loop runs until ctx is cancelled or Close is called.
 func (l *Lazy[T]) Start(ctx context.Context) {
-	ctx, l.cancel = context.WithCancel(ctx)
+	l.mu.Lock()
+	ctx, l.cancel = context.WithCancel(ctx) //nolint:gosec // G118: cancel is stored in l.cancel, called by Close
+	l.started = true
+	l.mu.Unlock()
 	go l.loop(ctx)
 }
 
@@ -81,8 +85,16 @@ func (l *Lazy[T]) Ready() bool {
 // Close stops the background loop and closes the current connection.
 // Blocks until the background goroutine exits.
 func (l *Lazy[T]) Close() {
-	if l.cancel != nil {
-		l.cancel()
+	l.mu.RLock()
+	started := l.started
+	cancel := l.cancel
+	l.mu.RUnlock()
+	if !started {
+		// Never started: no loop running, nothing connected.
+		return
+	}
+	if cancel != nil {
+		cancel()
 	}
 	<-l.done
 	l.mu.Lock()
@@ -172,10 +184,7 @@ func (l *Lazy[T]) healthLoop(ctx context.Context, val T) bool {
 			return true
 		case <-t.C:
 			if err := l.healthFn(ctx, val); err != nil {
-				if ctx.Err() != nil {
-					return true
-				}
-				return false
+				return ctx.Err() != nil
 			}
 		}
 	}

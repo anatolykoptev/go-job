@@ -4,9 +4,9 @@ go 1.27.3
 
 require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.0
-	github.com/OvyFlash/telegram-bot-api v0.0.0-20260826195316-83c4eada97a1
+	github.com/OvyFlash/telegram-bot-api v0.0.0-20261109145030-db575b9b8ee0
 	github.com/anatolykoptev/go-engine v1.55.0
-	github.com/anatolykoptev/go-kit v0.97.24
+	github.com/anatolykoptev/go-kit v0.97.29
 	github.com/anatolykoptev/go-linkedin v0.4.13
 	github.com/anatolykoptev/go-mcpserver v0.21.0
 	github.com/anatolykoptev/go-panel v0.24.0

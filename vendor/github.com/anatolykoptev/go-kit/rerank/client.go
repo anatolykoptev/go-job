@@ -2,6 +2,7 @@ package rerank
 
 import (
 	"context"
+	"github.com/anatolykoptev/go-kit/httputil"
 	"log/slog"
 	"sort"
 	"strings"
@@ -213,10 +214,10 @@ func (c *Client) rerankInternal(ctx context.Context, query string, docs []Doc, o
 	if err != nil {
 		if c.logger != nil {
 			c.logger.Warn("rerank failed",
-				slog.String("url", c.cfg.url),
+				slog.String("url", httputil.ForLog(c.cfg.url)),
 				slog.String("model", c.cfg.model),
 				slog.Int("docs", len(modTexts)),
-				slog.Any("err", err),
+				slog.Any("err", httputil.RedactErr(err)),
 			)
 		}
 		recordStatus(c.cfg.model, "error")

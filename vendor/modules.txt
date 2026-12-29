@@ -12,7 +12,7 @@ github.com/JohannesKaufmann/html-to-markdown/v2/internal/textutils
 github.com/JohannesKaufmann/html-to-markdown/v2/marker
 github.com/JohannesKaufmann/html-to-markdown/v2/plugin/base
 github.com/JohannesKaufmann/html-to-markdown/v2/plugin/commonmark
-# github.com/OvyFlash/telegram-bot-api v0.0.0-20260826195316-83c4eada97a1
+# github.com/OvyFlash/telegram-bot-api v0.0.0-20261109145030-db575b9b8ee0
 ## explicit; go 1.23
 github.com/OvyFlash/telegram-bot-api
 # github.com/PuerkitoBio/goquery v1.11.0
@@ -38,7 +38,7 @@ github.com/anatolykoptev/go-engine/sources
 github.com/anatolykoptev/go-engine/text
 github.com/anatolykoptev/go-engine/websearch
 github.com/anatolykoptev/go-engine/webtext
-# github.com/anatolykoptev/go-kit v0.97.24
+# github.com/anatolykoptev/go-kit v0.97.29
 ## explicit; go 1.27.3
 github.com/anatolykoptev/go-kit/admintable
 github.com/anatolykoptev/go-kit/breaker
@@ -61,6 +61,7 @@ github.com/anatolykoptev/go-kit/strutil
 github.com/anatolykoptev/go-kit/svcauth
 github.com/anatolykoptev/go-kit/telegram
 github.com/anatolykoptev/go-kit/telegram/broadcast
+github.com/anatolykoptev/go-kit/telegram/files
 github.com/anatolykoptev/go-kit/telegram/miniapp
 github.com/anatolykoptev/go-kit/telegram/notify
 github.com/anatolykoptev/go-kit/telegram/tgapi5
