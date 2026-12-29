@@ -3,6 +3,7 @@ package embed
 import (
 	"errors"
 	"fmt"
+	"github.com/anatolykoptev/go-kit/httputil"
 	"log/slog"
 )
 
@@ -147,7 +148,7 @@ func newOllamaFromConfig(cfg Config, logger *slog.Logger) Embedder {
 	}
 	c := NewOllamaClient(url, model, logger, opts...)
 	logger.Info("embed: ollama",
-		slog.String("url", url),
+		slog.String("url", httputil.ForLog(url)),
 		slog.String("model", model),
 		slog.String("doc_prefix", cfg.OllamaPrefix),
 		slog.String("query_prefix", cfg.OllamaQuery),
@@ -183,6 +184,6 @@ func newHTTPFromConfig(cfg Config, logger *slog.Logger) (Embedder, error) {
 		model = defaultHTTPModel
 	}
 	e := NewHTTPEmbedder(cfg.HTTPBaseURL, model, dim, logger)
-	logger.Info("embed: http", slog.String("url", cfg.HTTPBaseURL), slog.String("model", model))
+	logger.Info("embed: http", slog.String("url", httputil.ForLog(cfg.HTTPBaseURL)), slog.String("model", model))
 	return e, nil
 }

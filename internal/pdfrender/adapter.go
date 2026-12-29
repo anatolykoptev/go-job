@@ -88,23 +88,6 @@ var requiredFontFamilies = []string{"IBM Plex Sans", "IBM Plex Mono"}
 // for a pathological mount, not for the normal case.
 const fontProbeTimeout = 15 * time.Second
 
-// ligaPreamble is a pandoc raw-typst block that disables OpenType ligature
-// substitution for the entire document body. Prepended to every markdown
-// payload before rendering.
-//
-// Mechanism: pandoc passes ```` ```{=typst} ```` fenced blocks through to its
-// typst output unchanged (verified pandoc 3.1.3 / typst 0.14.2). The resulting
-// `#set text(features: (liga: 0))` directive appears after the theme preamble's
-// `#set text(font: …)` call and scopes to all subsequent body content, composing
-// with (not replacing) the theme's font settings.
-//
-// Why needed: IBM Plex Sans may substitute "fi"/"fl"/"ffi" etc. with a ligature
-// glyph. Even when Typst writes a /ToUnicode CMap, some font builds map the
-// ligature glyph to a private-use codepoint rather than the decomposed ASCII
-// sequence. Setting liga: 0 prevents the substitution entirely — the glyph never
-// appears, pdftotext extracts clean ASCII. Guards F1 (render_test.go).
-const ligaPreamble = "```{=typst}\n#set text(features: (liga: 0))\n```\n\n"
-
 // TypstAdapter implements applications.Renderer via the Typst backend.
 // Zero chromedp/cdproto — pandoc + typst static binaries only.
 type TypstAdapter struct {
@@ -265,31 +248,21 @@ func missingFontFamilies(fontList []byte, required []string) []string {
 
 // PDF converts markdown to a PDF byte slice using pandoc + typst + fileopt.
 //
-// The liga-suppression preamble is prepended to the markdown before rendering
-// to ensure clean ATS text extraction (F1 invariant).
+// The resume theme owns ligature suppression and the header layout. Client
+// Markdown and profile fields always use the default text-only handling.
 //
 // When pandoc or typst binaries are absent, PDF returns applications.ErrNoBinary
 // (wrapped) so the caller can use errors.Is(err, applications.ErrNoBinary) to
 // distinguish "binary absent" (soft skip) from real render failures.
 func (a *TypstAdapter) PDF(ctx context.Context, md string) ([]byte, error) {
-	// Normalize any pandoc title block before prepending ligaPreamble.
-	// Pandoc only recognises lines starting with "% " as a title block when
-	// they appear at the very top of the document. Prepending ligaPreamble
-	// displaces them, so pandoc passes "%" through literally. Converting to
-	// standard markdown (heading + paragraph) makes them position-independent.
-	mdNorm := normalizeTitleBlock(md)
-
-	// Inject ATS-safe liga suppression as a pandoc raw-typst block.
-	mdWithPreamble := ligaPreamble + mdNorm
-
-	raw, err := a.r.Render(ctx, mdWithPreamble, "markdown", render.Options{
+	md = applications.NormalizeResumeHeader(normalizeTitleBlock(md))
+	raw, err := a.r.Render(ctx, md, "markdown", render.Options{
 		// "resume" theme: compact single-column US-Letter layout — IBM Plex Sans,
 		// left-aligned, 17.8mm margins on all four sides, no footer date. Density is
 		// tuned to keep a content-rich resume to two pages; the approved reference
 		// output is two pages and so is testdata/resume-reference.md. (This comment
 		// said "20mm" and "one page" — both were inherited from go-kit's built-in
 		// theme and neither matched resume.typ once it was vendored here.)
-		// The liga suppression above composes with its #set text().
 		Theme: "resume",
 	})
 	if err != nil {
@@ -319,9 +292,8 @@ func (a *TypstAdapter) PDF(ctx context.Context, md string) ([]byte, error) {
 // A pandoc title block consists of up to 3 consecutive lines at the start of
 // the document (after any leading blank lines) that each begin with "% " or
 // are exactly "%" (empty field). Pandoc only recognises this block when those
-// lines are the very first non-blank content it sees. Because ligaPreamble is
-// prepended to md before rendering, the title block is displaced and pandoc
-// passes the literal "%" characters through to the PDF unchanged.
+// lines are the very first non-blank content it sees. Make the fields visible
+// as body text even when the writer would omit document metadata.
 //
 // Conversion rules:
 //   - The first "% …" line becomes a level-1 heading: "# <content>".

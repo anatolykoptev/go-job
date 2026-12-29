@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/anatolykoptev/go_job/internal/engine/jobs/applications"
 )
 
 // The resume theme in resume.typ is a set of `#show` rules, and a rule only
@@ -113,6 +115,7 @@ var exercisedBy = map[string]string{
 	"heading.where(level: 2)": "\n## ",
 	"heading.where(level: 3)": "\n### ",
 	"heading.where(level: 4)": "\n#### ",
+	"raw.where(block: true)":  "```resumeheaderv1\n",
 	"raw.where(block: false)": "`errors.Is`",
 	// Both table rules are probed by the delimiter row rather than by a column
 	// name: markdown requires a header row immediately above it, which is the
@@ -133,14 +136,38 @@ var exercisedBy = map[string]string{
 // the test fails if a selector is in neither map, so a rule cannot be added to
 // the theme without someone choosing which list it belongs in.
 var knownUnexercised = map[string]string{
-	"heading.where(level: 1)": "a resume sets its own name via the raw typst header block, so no `# ` heading is ever emitted; the rule is kept because the theme is also reachable by documents that do use one",
-	"raw.where(block: true)":  "neither a resume nor a cover letter contains a fenced code block; the ```{=typst} fence in the header is a pandoc passthrough and never becomes a typst `raw` element",
+	"heading.where(level: 1)": "the resume header has its own layout. Ordinary documents can include a level-one heading",
+}
+
+// Keep the visual contract at its source. The layout must remain outside
+// client Markdown, including the divider below the contacts in new resumes.
+func TestResumeHeaderLayout(t *testing.T) {
+	const layout = `    let divider = line(length: 100%, stroke: rgb("#cbd5e1") + 0.7pt)
+    text(size: 26pt, weight: "bold", fill: rgb("#0f172a"), tracking: -0.4pt, name)
+    if it.lang == "resumeheaderv1" {
+      v(1.6mm)
+      divider
+    }
+    v(2.4mm)
+    text(size: 11pt, weight: "semibold", fill: rgb("#1e293b"), headline)
+    linebreak()
+    v(0.8mm)
+    text(size: 10pt, fill: rgb("#64748b"), contacts)
+    if it.lang == "resumeheader" {
+      v(1.8mm)
+      divider
+      v(2.0mm)
+    }
+  } else {`
+	if strings.Count(resumeTypstPreamble, layout) != 1 {
+		t.Fatal("resume header rhythm, typography or divider placement changed")
+	}
 }
 
 func TestThemeRulesAreExercisedByReference(t *testing.T) {
 	t.Parallel()
 
-	ref := referenceMarkdown(t)
+	ref := applications.NormalizeResumeHeader(referenceMarkdown(t))
 
 	matches := showRuleRe.FindAllStringSubmatch(resumeTypstPreamble, -1)
 	if len(matches) == 0 {
@@ -159,19 +186,11 @@ func TestThemeRulesAreExercisedByReference(t *testing.T) {
 			"proves the extension works.", lines, len(matches))
 	}
 
-	// resumeTypstPreamble is not the only typst the renderer assembles:
-	// adapter.go prepends ligaPreamble to every document. A `#show` added there
-	// would reach every PDF with no coverage and no count mismatch, because
-	// everything above reads the theme alone. Nothing needs it today, so assert
-	// that stays true rather than teaching the coverage maps a second source.
-	if n := len(showLineRe.FindAllString(ligaPreamble, -1)); n != 0 {
-		t.Errorf("ligaPreamble now carries %d `#show` rule(s). It is injected into every rendered\n"+
-			"document but is not scanned by the coverage maps above, so those rules would style\n"+
-			"real output with nothing gating them.\n"+
-			"Do not move them into resume.typ reflexively: ligaPreamble is injected AFTER the theme\n"+
-			"preamble precisely so it wins the cascade, and a rule that needs that position would\n"+
-			"change precedence on the way. If it must stay, extend this test to scan both sources\n"+
-			"and give the new rule its entry in exercisedBy or knownUnexercised.", n)
+	// The complete trusted preamble is scanned above. Keep the font override
+	// last so no later rule re-enables ligatures before the document body.
+	const liga = "#set text(features: (liga: 0))"
+	if !strings.HasSuffix(strings.TrimSpace(resumeTypstPreamble), liga) || strings.Count(resumeTypstPreamble, liga) != 1 {
+		t.Error("the theme must end with its single ATS ligature override")
 	}
 
 	found := make(map[string]bool, len(matches))
@@ -267,10 +286,8 @@ const (
 // entrySubtitleRun is the first `#### ` line in the reference; controlRun is the
 // address on the header contact line, as pdftotext splits them into words.
 //
-// The control is deliberately taken from the fixture's own raw-typst header
-// rather than from theme-set body text: it is 10pt regular there by a literal in
-// the fixture, so it moves only when the fixture is edited on purpose, not when
-// the theme's body size or leading is retuned.
+// Use the 10pt regular contact line in the original header as the control.
+// Its explicit size is independent of the theme's body size and leading.
 //
 // It is also unique in the whole document, and measureRun asserts that rather
 // than taking the first hit. An earlier control, "Portland, OR", appeared three
@@ -304,6 +321,20 @@ func TestEntrySubtitleRuleIsLive(t *testing.T) {
 		"the reference lost its `#### ` line, or pandoc stopped emitting a level-4 heading for it")
 	ctlWidth, _ := measureRun(t, words, controlRun, "control run",
 		"the fixture's header contact line changed, so the ratio has no denominator")
+
+	// Use a word gap from the same line as the reference for each side of
+	// the middle dot. A change here can push a contact onto the next line
+	// while leaving the word widths and subtitle ratio untouched.
+	i := findRuns(words, controlRun)[0] // measureRun already verified uniqueness.
+	if i < 3 || words[i-1].text != "·" || words[i-3].page != words[i].page {
+		t.Fatal("contact line no longer has a location, separator and email")
+	}
+	space := words[i-2].xMin - words[i-3].xMax
+	for _, gap := range []float64{words[i-1].xMin - words[i-2].xMax, words[i].xMin - words[i-1].xMax} {
+		if !within(gap, space, 0.1) {
+			t.Errorf("contact separator gap %.3fpt, want one word space of %.3fpt", gap, space)
+		}
+	}
 
 	// Attribute the cause before reporting it. A control inside its band means
 	// the face the page is set in did not move, so a ratio change is the

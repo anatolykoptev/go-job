@@ -10,100 +10,43 @@ import (
 	"github.com/anatolykoptev/go_job/internal/pdfrender"
 )
 
-// resumeHeaderShape is the operator-approved typst header block: the vertical
-// rhythm (#v values), the colours, and the divider placement (under the
-// contacts, never under the name) are load-bearing — matched to a reference
-// to three decimals. The tests below pin each of those, and each maps to a
-// mutation that must RED.
-//
-// The header is assembled in Go from the profile DB; the LLM never touches it.
-// That is the whole point: an LLM asked to retype an email will eventually
-// mangle it, and a wrong contact line on a resume is a silent total failure.
-
-// TestAssembleResumeHeader pins the exact header block. It REDs on any of:
-//   - M3: the #line moved above the contacts, or a second one added under the
-//     name (the divider belongs under the contacts — operator's explicit call);
-//   - M4: any #v value in the header block changes;
-//   - M5: the contact separator or field order changes (via the embedded
-//     contacts string);
-//   - M6: the email loses its \@ escape (via the embedded contacts string).
+// Pin the production assembly path, including field order, separators and
+// empty lines. The PDF theme tests pin the matching layout and divider.
 func TestAssembleResumeHeader(t *testing.T) {
-	contacts := buildResumeContacts("Berlin", "jane@example.com", "github.com/janedoe", "linkedin.com/in/janedoe")
-	headline := buildResumeHeadline("Staff Engineer", []string{"Go", "Storage"})
-	got := assembleResumeHeader("Jane Doe", headline, contacts)
-
-	// Exact match: any single load-bearing value moving reds this, and the
-	// failure diff names the line that moved.
-	want := "```{=typst}\n" +
-		"#text(size: 26pt, weight: \"bold\", fill: rgb(\"#0f172a\"), tracking: -0.4pt)[Jane Doe]\n" +
-		"#v(2.4mm)\n" +
-		"#text(size: 11pt, weight: \"semibold\", fill: rgb(\"#1e293b\"))[Staff Engineer  ·  Go  ·  Storage]\n" +
-		"#linebreak()\n" +
-		"#v(0.8mm)\n" +
-		"#text(size: 10pt, fill: rgb(\"#64748b\"))[Berlin  ·  jane\\@example.com  ·  github.com/janedoe  ·  linkedin.com/in/janedoe]\n" +
-		"#v(1.8mm)\n" +
-		"#line(length: 100%, stroke: rgb(\"#cbd5e1\") + 0.7pt)\n" +
-		"#v(2.0mm)\n" +
-		"```\n"
+	person := &PersonRecord{
+		Name: "Sample Candidate", Location: "Berlin", Email: "user@example.invalid",
+		Links: map[string]string{"github": "code.example.invalid", "linkedin": "profile.example.invalid"},
+	}
+	jd := jdRequirements{RoleTitle: "Staff Engineer", RequiredSkills: []string{"Go", "Storage"}}
+	got := buildResumeMarkdownHeader(person, jd, []SkillRecord{{Name: "Go"}, {Name: "Storage"}})
+	want := "```resumeheader\n|Sample Candidate\n|Staff Engineer  ·  Go  ·  Storage\n" +
+		"|Berlin  ·  user@example.invalid  ·  code.example.invalid  ·  profile.example.invalid\n```\n"
 	if got != want {
-		t.Fatalf("assembleResumeHeader mismatch:\n--- got ---\n%s\n--- want ---\n%s", got, want)
+		t.Fatalf("header = %q, want %q", got, want)
 	}
 
-	// M3, structural: exactly one #line, and it sits AFTER the contacts line,
-	// never under the name. A second #line under the name, or moving the
-	// divider above the contacts, flips this.
-	lineIdx := strings.Index(got, "#line(length:")
-	contactsIdx := strings.Index(got, "#text(size: 10pt, fill: rgb(\"#64748b\"))")
-	nameIdx := strings.Index(got, "tracking: -0.4pt)")
-	if lineIdx < 0 || contactsIdx < 0 || nameIdx < 0 {
-		t.Fatalf("header missing a load-bearing line (line=%d contacts=%d name=%d)", lineIdx, contactsIdx, nameIdx)
-	}
-	if strings.Count(got, "#line(length:") != 1 {
-		t.Errorf("header has %d #line directives, want exactly 1 — a second divider under the name is the defect",
-			strings.Count(got, "#line(length:"))
-	}
-	if nameIdx >= contactsIdx || contactsIdx >= lineIdx {
-		t.Errorf("divider placement wrong: want name < contacts < #line, got name=%d contacts=%d line=%d",
-			nameIdx, contactsIdx, lineIdx)
+	person = &PersonRecord{Name: "Name\r\n```\n[sample]"}
+	got = buildResumeMarkdownHeader(person, jdRequirements{RoleTitle: "```"}, nil)
+	want = "```resumeheader\n|Name ``` [sample]\n|```\n|\n```\n"
+	if got != want {
+		t.Errorf("multiline or empty field changed the block shape: %q", got)
 	}
 }
 
-// TestBuildResumeContacts pins the contact line assembly.
-//   - M5: field order (location, email, github, linkedin) and the
-//     "  ·  " separator (two spaces, middle dot, two spaces);
-//   - M6: the email \@ escape.
 func TestBuildResumeContacts(t *testing.T) {
-	t.Run("all fields in order with escaped email", func(t *testing.T) {
-		got := buildResumeContacts("Berlin", "jane@example.com", "github.com/janedoe", "linkedin.com/in/janedoe")
-		want := "Berlin  ·  jane\\@example.com  ·  github.com/janedoe  ·  linkedin.com/in/janedoe"
-		if got != want {
-			t.Fatalf("contacts = %q, want %q", got, want)
+	for _, tc := range []struct {
+		location, email, github, linkedin, want string
+	}{
+		{"Berlin", "user@example.invalid", "Code", "Profile", "Berlin  ·  user@example.invalid  ·  Code  ·  Profile"},
+		{"Berlin", "user@example.invalid", "", "", "Berlin  ·  user@example.invalid"},
+		{"", "user@example.invalid", "", "", "user@example.invalid"},
+		{"", "", "Code", "Profile", "Code  ·  Profile"},
+		{"", "", "", "", ""},
+	} {
+		if got := buildResumeContacts(tc.location, tc.email, tc.github, tc.linkedin); got != tc.want {
+			t.Errorf("contacts = %q, want %q", got, tc.want)
 		}
-		if !strings.Contains(got, "\\@") {
-			t.Errorf("email lost its \\@ escape — an unescaped @ is a typst function-call sigil: %q", got)
-		}
-	})
-
-	t.Run("omit empty fields, no doubled separator", func(t *testing.T) {
-		got := buildResumeContacts("Berlin", "jane@example.com", "", "")
-		want := "Berlin  ·  jane\\@example.com"
-		if got != want {
-			t.Fatalf("contacts with empty links = %q, want %q (no trailing separator, no empty slots)", got, want)
-		}
-		if strings.Contains(got, "  ·   ·") {
-			t.Errorf("doubled separator from an empty field: %q", got)
-		}
-	})
-
-	t.Run("only email escapes at, not other fields", func(t *testing.T) {
-		// github/linkedin URLs carry no @ in the stored form; only the email
-		// needs the sigil escape. A field that did contain an @ would also be
-		// escaped, which is safe — but the canonical case is the email only.
-		got := buildResumeContacts("", "name@host.io", "", "")
-		if !strings.Contains(got, "name\\@host.io") {
-			t.Errorf("email @ not escaped: %q", got)
-		}
-	})
+	}
 }
 
 // TestBuildResumeHeadline pins the per-job headline: role title plus two or
@@ -166,9 +109,7 @@ func TestMarkdownBodyShapeGuidance(t *testing.T) {
 // test confirms the approved header shape does not break rendering and the
 // subtitle text is extracted from the PDF.
 //
-// RED-on-revert: malformed typst in the header (a missing escape, a moved
-// #line, a broken fence) makes PDF() return an error, or the subtitle words
-// vanish from the extracted text.
+// Verify literal profile text, including punctuation interpreted by Typst.
 func TestResumeHeaderRendersThroughPDF(t *testing.T) {
 	for _, bin := range []string{"typst", "pandoc", "pdftotext"} {
 		if _, err := exec.LookPath(bin); err != nil {
@@ -179,9 +120,11 @@ func TestResumeHeaderRendersThroughPDF(t *testing.T) {
 		}
 	}
 
-	contacts := buildResumeContacts("Berlin", "jane@example.com", "github.com/janedoe", "linkedin.com/in/janedoe")
-	headline := buildResumeHeadline("Staff Engineer", []string{"Go", "Storage"})
-	header := assembleResumeHeader("Jane Doe", headline, contacts)
+	header := buildResumeMarkdownHeader(
+		&PersonRecord{Name: "Sample [Candidate]", Location: "Berlin", Email: "user@example.invalid"},
+		jdRequirements{RoleTitle: "Staff Engineer #1", RequiredSkills: []string{"Go", "Storage"}},
+		[]SkillRecord{{Name: "Go"}, {Name: "Storage"}},
+	)
 
 	body := "## Experience\n\n" +
 		"### Staff Engineer, Example Systems · 2021–Present\n\n" +
@@ -202,7 +145,12 @@ func TestResumeHeaderRendersThroughPDF(t *testing.T) {
 	// Extract text and confirm both the name (header) and the subtitle (the
 	// #### line the theme styles as metadata) reached the page.
 	text := pdfText(t, pdfBytes)
-	for _, want := range []string{"Jane", "Storage and scheduling"} {
+	for _, marker := range []string{"|Sample", "resumeheader", "#text(", "#set text(", "\\@"} {
+		if strings.Contains(text, marker) {
+			t.Errorf("unexpected header markup %q in PDF", marker)
+		}
+	}
+	for _, want := range []string{"Sample [Candidate]", "Staff Engineer #1", "user@example.invalid", "Storage and scheduling"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("rendered PDF text lacks %q — the header or the #### subtitle did not land on the page", want)
 		}

@@ -9,6 +9,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"github.com/sony/gobreaker"
+
+	"github.com/anatolykoptev/go-kit/httputil"
 )
 
 // Sentinel errors for L2 cache operations.
@@ -51,7 +53,7 @@ func NewRedisL2(redisURL string, db int, prefix string) *RedisL2 {
 	}
 	opts, err := redis.ParseURL(redisURL)
 	if err != nil {
-		slog.Warn("cache: invalid redis URL, L2 disabled", slog.Any("error", err))
+		slog.Warn("cache: invalid redis URL, L2 disabled", slog.Any("error", httputil.RedactErr(err)))
 		return nil
 	}
 	// Respect DB embedded in URL (e.g. redis://...@host:6379/8). Only override

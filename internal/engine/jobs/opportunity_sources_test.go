@@ -396,17 +396,72 @@ func TestSecurityPanicIsolation_BTD(t *testing.T) {
 	}
 	securitySources = sources
 
-	rows, err := fetchAllSecurityPrograms(context.Background())
+	rows, cacheable, err := fetchAllSecurityPrograms(context.Background())
 	require.NoError(t, err)
+	assert.False(t, cacheable)
 	require.Equal(t, healthy, rows)
 	metrics := engine.GetMetrics()
 	assert.Equal(t, int64(1), metrics["hunt_source_outcome_total{kind=security,source="+sources[0].platform+",outcome="+engine.SourceOutcomePanic+"}"])
 	assert.Equal(t, int64(0), metrics["hunt_source_outcome_total{kind=security,source="+sources[0].platform+",outcome=parse_error}"])
 
 	securitySources = sources[:1]
-	rows, err = fetchAllSecurityPrograms(context.Background())
+	rows, cacheable, err = fetchAllSecurityPrograms(context.Background())
+	assert.False(t, cacheable)
 	require.EqualError(t, err, "security: all sources failed: source "+sources[0].platform+" panicked: malformed BTD response")
 	assert.Empty(t, rows)
+}
+
+// Exercise on-demand reads all the way through the in-memory cache. A recovered
+// source must be visible on the next request, with no wait for the TTL.
+func TestRecoveredSourceCache(t *testing.T) {
+	engine.InitTestRegistry()
+	originalSources, originalClient := securitySources, engine.Cfg.HTTPClient
+	originalNonBTD := securityFetchSources
+	t.Cleanup(func() {
+		securitySources, engine.Cfg.HTTPClient = originalSources, originalClient
+		securityFetchSources = originalNonBTD
+		engine.InitCache("", engine.CacheTTL, 100, 0)
+	})
+	engine.InitCache("", engine.CacheTTL, 100, 0)
+	engine.Cfg.HTTPClient = &http.Client{Transport: securityPanicTestTransport{}}
+	securitySources = slices.Clone(originalSources[:2])
+	attempts := 0
+	securitySources[0].parser = func([]byte) ([]engine.SecurityProgram, error) {
+		attempts++
+		if attempts == 1 {
+			panic("sample parse failure")
+		}
+		return []engine.SecurityProgram{{Name: "recovered"}}, nil
+	}
+	securitySources[1].parser = func([]byte) ([]engine.SecurityProgram, error) {
+		return []engine.SecurityProgram{{Name: "steady"}}, nil
+	}
+
+	ctx := context.Background()
+	complete := []engine.SecurityProgram{{Name: "recovered"}, {Name: "steady"}}
+	for i, want := range [][]engine.SecurityProgram{
+		{{Name: "steady"}},
+		complete,
+		complete,
+	} {
+		rows, err := SearchSecurityPrograms(ctx, 10)
+		require.NoError(t, err)
+		require.Equal(t, want, rows, "request %d", i+1)
+	}
+	require.Equal(t, 2, attempts, "the complete response must be cached")
+
+	// Scheduled ingestion reads the live source without replacing the on-demand cache.
+	securityFetchSources = nil
+	securitySources[1].parser = func([]byte) ([]engine.SecurityProgram, error) {
+		return []engine.SecurityProgram{{Name: "updated"}}, nil
+	}
+	live, summary := fetchAllSecurityImpl(ctx, 1, false)
+	require.Equal(t, []engine.SecurityProgram{{Name: "recovered"}, {Name: "updated"}}, live)
+	require.Equal(t, SourceSummary{"btd": 2}, summary)
+	cached, err := SearchSecurityPrograms(ctx, 10)
+	require.NoError(t, err)
+	require.Equal(t, complete, cached)
+	require.Equal(t, 3, attempts)
 }
 
 type securityPanicTestTransport struct{}

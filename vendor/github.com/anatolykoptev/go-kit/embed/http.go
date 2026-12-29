@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/anatolykoptev/go-kit/httputil"
 	"io"
 	"log/slog"
 	"net/http"
@@ -138,8 +139,8 @@ func (h *HTTPEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, 
 		defer func() {
 			if err := resp.Body.Close(); err != nil {
 				slog.Warn("http embedder: response body close failed",
-					slog.String("url", url),
-					slog.Any("error", err),
+					slog.String("url", httputil.ForLog(url)),
+					slog.Any("error", httputil.RedactErr(err)),
 				)
 			}
 		}()
