@@ -396,15 +396,17 @@ func TestSecurityPanicIsolation_BTD(t *testing.T) {
 	}
 	securitySources = sources
 
-	rows, err := fetchAllSecurityPrograms(context.Background())
+	rows, cacheable, err := fetchAllSecurityPrograms(context.Background())
 	require.NoError(t, err)
+	assert.False(t, cacheable)
 	require.Equal(t, healthy, rows)
 	metrics := engine.GetMetrics()
 	assert.Equal(t, int64(1), metrics["hunt_source_outcome_total{kind=security,source="+sources[0].platform+",outcome="+engine.SourceOutcomePanic+"}"])
 	assert.Equal(t, int64(0), metrics["hunt_source_outcome_total{kind=security,source="+sources[0].platform+",outcome=parse_error}"])
 
 	securitySources = sources[:1]
-	rows, err = fetchAllSecurityPrograms(context.Background())
+	rows, cacheable, err = fetchAllSecurityPrograms(context.Background())
+	assert.False(t, cacheable)
 	require.EqualError(t, err, "security: all sources failed: source "+sources[0].platform+" panicked: malformed BTD response")
 	assert.Empty(t, rows)
 }

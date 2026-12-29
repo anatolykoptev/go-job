@@ -214,7 +214,7 @@ func fetchAllSecurityImpl(ctx context.Context, limit int, applyCap bool) ([]engi
 		// fetchAllSecurityPrograms emits per-BTD-source outcomes + freshness
 		// for each of the 5 BTD sources (hackerone, bugcrowd, intigriti,
 		// yeswehack, federacy). We track the aggregate for the summary.
-		btd, err := fetchAllSecurityPrograms(ctx)
+		btd, _, err := fetchAllSecurityPrograms(ctx)
 		if err != nil {
 			slog.Warn("opportunity_search: security btd error", slog.Any("error", err))
 		} else {
