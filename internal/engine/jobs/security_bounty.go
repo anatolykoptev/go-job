@@ -70,12 +70,14 @@ func SearchSecurityPrograms(ctx context.Context, limit int) ([]engine.SecurityPr
 		return cached, nil
 	}
 
-	programs, err := fetchAllSecurityPrograms(ctx)
+	programs, cacheable, err := fetchAllSecurityPrograms(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	engine.CacheStoreJSON(ctx, securityCacheKey, "", programs)
+	if cacheable {
+		engine.CacheStoreJSON(ctx, securityCacheKey, "", programs)
+	}
 	if len(programs) > limit {
 		programs = programs[:limit]
 	}
@@ -84,7 +86,11 @@ func SearchSecurityPrograms(ctx context.Context, limit int) ([]engine.SecurityPr
 	return programs, nil
 }
 
-func fetchAllSecurityPrograms(ctx context.Context) ([]engine.SecurityProgram, error) {
+// The second result tells on-demand callers whether to cache the rows.
+// Keep the existing cache policy for ordinary upstream errors, but never
+// turn a recovered parser panic into a cache hit for the next request.
+func fetchAllSecurityPrograms(ctx context.Context) ([]engine.SecurityProgram, bool, error) {
+	cacheable := true
 	var all []engine.SecurityProgram
 	var lastErr error
 	var failedCount int
@@ -105,6 +111,7 @@ func fetchAllSecurityPrograms(ctx context.Context) ([]engine.SecurityProgram, er
 			return src.parser(data)
 		})
 		if panicked {
+			cacheable = false
 			lastErr = perr
 			failedCount++
 			continue
@@ -141,10 +148,10 @@ func fetchAllSecurityPrograms(ctx context.Context) ([]engine.SecurityProgram, er
 	}
 
 	if len(all) == 0 && lastErr != nil {
-		return nil, fmt.Errorf("security: all sources failed: %w", lastErr)
+		return nil, false, fmt.Errorf("security: all sources failed: %w", lastErr)
 	}
 
-	return all, nil
+	return all, cacheable, nil
 }
 
 func fetchSecuritySource(ctx context.Context, url string) ([]byte, error) {
