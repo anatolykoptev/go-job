@@ -157,7 +157,8 @@ func TestResumeHeaderLayout(t *testing.T) {
       v(1.8mm)
       divider
       v(2.0mm)
-    }`
+    }
+  } else {`
 	if strings.Count(resumeTypstPreamble, layout) != 1 {
 		t.Fatal("resume header rhythm, typography or divider placement changed")
 	}

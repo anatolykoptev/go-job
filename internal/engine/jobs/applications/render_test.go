@@ -44,11 +44,14 @@ func TestSavedResumeHeader(t *testing.T) {
 		lines[0], lines[1], lines[4], lines[5], lines[6], lines[7], lines[8],
 		"#v(1.8mm)", lines[3], "#v(2.0mm)", lines[9], lines[10],
 	}, "\n")
-	legacy := applications.NormalizeResumeHeader(ref)
-	if !strings.HasPrefix(legacy, "```resumeheaderv1\n") || !strings.Contains(legacy, "jordan@example.invalid") {
-		t.Fatal("original saved layout or contact was lost")
+	fields := "|Jordan Avery\n" +
+		"|Platform Engineer  ·  Storage, Scheduling, Go\n" +
+		"|Portland, OR  ·  jordan@example.invalid  ·  github.com/example  ·  linkedin.com/in/example\n" +
+		"```\n" + lines[10]
+	if applications.NormalizeResumeHeader(ref) != "```resumeheaderv1\n"+fields {
+		t.Fatal("original saved fields, layout or document body changed")
 	}
-	want := strings.Replace(legacy, "```resumeheaderv1\n", "```resumeheader\n", 1)
+	want := "```resumeheader\n" + fields
 	for _, sep := range []string{"\n", "\r\n"} {
 		doc := strings.ReplaceAll(latest, "\n", sep)
 		expected := strings.ReplaceAll(want, "\n", sep)
