@@ -54,6 +54,7 @@ jobs:
         with:
           # Full history needed for --diff against the base branch.
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-go@v5
         with:
@@ -114,35 +115,24 @@ jobs:
           sudo tar -xzf /tmp/gremlins.tar.gz -C /usr/local/bin gremlins
           gremlins --version
 
-      - name: Configure Git for private modules
-        # gremlins v0.6.0 does NOT pass -mod=vendor to its internal `go test`
-        # invocation (it ignores GOFLAGS), so `go test` tries to download
-        # modules. github.com/anatolykoptev/go-linkedin is private — without
-        # git auth, `git ls-remote` fails with "could not read Username".
-        # Use krolik-release-bot App token (same as release-please) instead of
-        # GITHUB_TOKEN — the App has contents:read on all repos in the org.
-        # Must request access to ALL private deps, not just the current repo.
-        uses: actions/create-github-app-token@v2
-        id: bot-token
-        with:
-          app-id: ${{ vars.RELEASE_BOT_APP_ID }}
-          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
-          owner: anatolykoptev
-
-      - name: Set git auth for private modules
-        run: |
-          git config --global url."https://x-access-token:${{ steps.bot-token.outputs.token }}@github.com/".insteadOf "https://github.com/"
-
       - name: Run mutation testing (PR-diff scoped)
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:${{ job.services.postgres.ports['5432'] }}/gojob_test?sslmode=disable
-          GOWORK: off
-          GOPRIVATE: github.com/anatolykoptev/*
-          # Serialize package tests: fixtures share one gojob_test DB and
-          # -p N raced destructive helpers (DropAccountTables) across packages.
-          GOFLAGS: -p=1
+          GOWORK: "off"
         run: |
-          set -uo pipefail
+          set -euo pipefail
+
+          # Gremlins calls go mod download before it runs Go tests. Use the
+          # reviewed vendor copy of the private module for both commands.
+          work=$(mktemp -d)
+          dep=github.com/anatolykoptev/go-linkedin
+          cp -R "vendor/$dep" "$work/linkedin"
+          { echo "module $dep"; grep '^go ' go.mod; } > "$work/linkedin/go.mod"
+          cp go.mod "$work/mutation.mod"
+          cp go.sum "$work/mutation.sum"
+          go mod edit -modfile="$work/mutation.mod" -replace="$dep=$work/linkedin"
+          # Fixtures share one database. Keep package tests serial.
+          export GOFLAGS="-p=1 -mod=readonly -modfile=$work/mutation.mod"
 
           # --diff scopes mutants to PR-changed files only.
           # --output writes JSON results for the upload step.
