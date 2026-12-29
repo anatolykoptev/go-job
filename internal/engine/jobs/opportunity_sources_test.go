@@ -416,8 +416,10 @@ func TestSecurityPanicIsolation_BTD(t *testing.T) {
 func TestRecoveredSourceCache(t *testing.T) {
 	engine.InitTestRegistry()
 	originalSources, originalClient := securitySources, engine.Cfg.HTTPClient
+	originalNonBTD := securityFetchSources
 	t.Cleanup(func() {
 		securitySources, engine.Cfg.HTTPClient = originalSources, originalClient
+		securityFetchSources = originalNonBTD
 		engine.InitCache("", engine.CacheTTL, 100, 0)
 	})
 	engine.InitCache("", engine.CacheTTL, 100, 0)
@@ -436,16 +438,30 @@ func TestRecoveredSourceCache(t *testing.T) {
 	}
 
 	ctx := context.Background()
+	complete := []engine.SecurityProgram{{Name: "recovered"}, {Name: "steady"}}
 	for i, want := range [][]engine.SecurityProgram{
 		{{Name: "steady"}},
-		{{Name: "recovered"}, {Name: "steady"}},
-		{{Name: "recovered"}, {Name: "steady"}},
+		complete,
+		complete,
 	} {
 		rows, err := SearchSecurityPrograms(ctx, 10)
 		require.NoError(t, err)
 		require.Equal(t, want, rows, "request %d", i+1)
 	}
 	require.Equal(t, 2, attempts, "the complete response must be cached")
+
+	// Scheduled ingestion reads the live source without replacing the on-demand cache.
+	securityFetchSources = nil
+	securitySources[1].parser = func([]byte) ([]engine.SecurityProgram, error) {
+		return []engine.SecurityProgram{{Name: "updated"}}, nil
+	}
+	live, summary := fetchAllSecurityImpl(ctx, 1, false)
+	require.Equal(t, []engine.SecurityProgram{{Name: "recovered"}, {Name: "updated"}}, live)
+	require.Equal(t, SourceSummary{"btd": 2}, summary)
+	cached, err := SearchSecurityPrograms(ctx, 10)
+	require.NoError(t, err)
+	require.Equal(t, complete, cached)
+	require.Equal(t, 3, attempts)
 }
 
 type securityPanicTestTransport struct{}
