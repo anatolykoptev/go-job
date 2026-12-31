@@ -13,7 +13,7 @@ metadata:
     krolik.run/dozor: go-job
     krolik.run/port: "8891"
   links:
-    - url: https://m.krolik.run/c4/go-job/
+    - url: https://m.koptev.me/c4/go-job/
       title: Architecture diagrams
     - url: https://github.com/anatolykoptev/go-job
   tags:
