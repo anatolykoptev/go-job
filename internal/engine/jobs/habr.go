@@ -112,7 +112,7 @@ func SearchHabrJobs(ctx context.Context, query, location string, limit int) ([]e
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 
 	resp, err := engine.RetryHTTP(ctx, engine.DefaultRetryConfig, func() (*http.Response, error) {
-		return engine.Cfg.HTTPClient.Do(req) //nolint:gosec // Habr API URL, intentional outbound request
+		return engine.Cfg.BrowserClient.Post("/fetch", req) // Use ox-browser POST /fetch
 	})
 	if err != nil {
 		return nil, fmt.Errorf("habr career API: %w", err)
