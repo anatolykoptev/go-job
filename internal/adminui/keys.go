@@ -50,7 +50,7 @@ const (
 // mcpEndpoint is the public MCP endpoint shown in the onboarding block —
 // overridable via MCP_PUBLIC_URL for staging/deploys on another host.
 func mcpEndpoint() string {
-	return envOr("MCP_PUBLIC_URL", "https://mcp.krolik.run/job/mcp")
+	return envOr("MCP_PUBLIC_URL", "https://mcp.koptev.me/job/mcp")
 }
 
 // keysPage serves GET /admin/keys/: the caller's own keys, the mint form,
